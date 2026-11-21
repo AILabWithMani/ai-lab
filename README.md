@@ -1,0 +1,12 @@
+# AI Lab with Mani
+
+Code from the [AI Lab with Mani](https://www.youtube.com/@AILabWithMani) YouTube channel. **AI Explained. Built. Tested.**
+
+Every video that builds something has a folder here with the programs, how to run them, and the numbers we measured.
+All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
+
+| # | Video | Folder |
+|---|---|---|
+| 01 | AI Agents, Tools, MCP and Skills: How They Fit Together | [01-agents-tools-mcp-skills](01-agents-tools-mcp-skills/) |
+
+MIT licensed. Questions and fixes welcome as issues or pull requests.
