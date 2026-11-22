@@ -35,6 +35,19 @@ uv run --with mcp==2.3.0 python agent.py skill "Give me a health report for the 
 uv run python measure.py
 ```
 
+### No GPU? Run it on a CPU with Ollama
+
+```bash
+ollama pull qwen2.5:3b
+export VLLM_URL=http://localhost:11434/v1 VLLM_MODEL=qwen2.5:3b
+uv run --with mcp==2.3.0 python agent.py tool "Give me a health report for the Spark."
+```
+
+Tested 2026-11-22 on 8 CPU cores, no GPU, Ollama 0.16.2: `tool` and `mcp` work (about 20-40 s a run). `skill` needs a
+stronger model: qwen2.5:3b and qwen3:8b saw the skill in the list but called the tool without loading it, so the
+answer came back in their own format. That is the real lesson of skills: they only help when the model chooses to
+load them. `measure.py` needs a server that reports `usage.prompt_tokens` (vLLM and Ollama both do).
+
 The log lines on stderr show the loop: `[model] prompt N tokens` for each model call, `[agent] model asked for ...`
 for each tool call, `[mcp] server offers ...` when tools come from MCP.
 
