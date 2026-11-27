@@ -8,5 +8,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | # | Video | Folder |
 |---|---|---|
 | 01 | AI Agents, Tools, MCP and Skills: How They Fit Together | [01-agents-tools-mcp-skills](01-agents-tools-mcp-skills/) |
+| 02 | Why Your GPU Runs Out of Memory When the Model Fits | [02-gpu-memory](02-gpu-memory/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
