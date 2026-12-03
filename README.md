@@ -9,6 +9,7 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 |---|---|---|
 | 01 | AI Agents, Tools, MCP and Skills: How They Fit Together | [01-agents-tools-mcp-skills](01-agents-tools-mcp-skills/) |
 | 02 | Why Your GPU Runs Out of Memory When the Model Fits | [02-gpu-memory](02-gpu-memory/) |
+| 03 | How Fast Will Your Local LLM Run? One Division Tells You | [03-prefill-decode](03-prefill-decode/) |
 | 05 | Why a 4-Bit AI Model Is Almost as Smart | [05-quantization](05-quantization/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
