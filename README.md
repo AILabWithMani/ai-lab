@@ -11,5 +11,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 02 | Why Your GPU Runs Out of Memory When the Model Fits | [02-gpu-memory](02-gpu-memory/) |
 | 03 | How Fast Will Your Local LLM Run? One Division Tells You | [03-prefill-decode](03-prefill-decode/) |
 | 05 | Why a 4-Bit AI Model Is Almost as Smart | [05-quantization](05-quantization/) |
+| 06 | Why a 30B Model Runs Faster Than an 8B One | [06-moe-speed](06-moe-speed/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
