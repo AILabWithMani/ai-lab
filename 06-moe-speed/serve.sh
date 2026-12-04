@@ -8,7 +8,7 @@ case $1 in
   *) echo "usage: sh serve.sh dense|moe"; exit 1 ;;
 esac
 docker rm -f lab06 >/dev/null 2>&1 || true
-docker run -d --name lab06 --gpus all --ipc=host -p 8106:8000 -e HF_HUB_OFFLINE=1 \
+docker run -d --name lab06 --gpus all --ipc=host -p 127.0.0.1:8106:8000 -e HF_HUB_OFFLINE=1 \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" vllm/vllm-openai:v0.29.0-aarch64 \
   "$M" --served-model-name lab --gpu-memory-utilization 0.55 --max-model-len 8192 --max-num-seqs 64 >/dev/null
 echo "loading $M ..."

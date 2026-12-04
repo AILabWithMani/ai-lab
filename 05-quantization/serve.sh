@@ -9,7 +9,7 @@ case $1 in
   *) echo "usage: sh serve.sh bf16|fp8|nvfp4"; exit 1 ;;
 esac
 docker rm -f qwen8b >/dev/null 2>&1 || true
-docker run -d --name qwen8b --gpus all --ipc=host -p 8105:8000 -e HF_HUB_OFFLINE=1 \
+docker run -d --name qwen8b --gpus all --ipc=host -p 127.0.0.1:8105:8000 -e HF_HUB_OFFLINE=1 \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" vllm/vllm-openai:v0.29.0-aarch64 \
   "$M" --served-model-name qwen3-8b --gpu-memory-utilization 0.3 --max-model-len 8192 --max-num-seqs 64 >/dev/null
 echo "loading $M ..."
