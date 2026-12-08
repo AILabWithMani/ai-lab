@@ -13,5 +13,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 05 | Why a 4-Bit AI Model Is Almost as Smart | [05-quantization](05-quantization/) |
 | 06 | Why a 30B Model Runs Faster Than an 8B One | [06-moe-speed](06-moe-speed/) |
 | 07 | Why Your AI Agent Gets Slower With Every Step | [07-agent-steps](07-agent-steps/) |
+| 08 | Speculative Decoding: Can a Tiny LLM Make a Big One Faster? | [08-spec-decoding](08-spec-decoding/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
