@@ -16,5 +16,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 08 | Speculative Decoding: Can a Tiny LLM Make a Big One Faster? | [08-spec-decoding](08-spec-decoding/) |
 | 09 | Local LLM Tool Calling: How Small Can Your Model Be? | [09-local-tool-calling](09-local-tool-calling/) |
 | 10 | DGX Spark: What Can It Actually Run? 8B to 120B Tested | [10-dgx-spark-what-runs](10-dgx-spark-what-runs/) |
+| 11 | Mac mini vs DGX Spark for Local AI: Same Models, Real Numbers | [11-mac-mini-vs-dgx-spark](11-mac-mini-vs-dgx-spark/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
