@@ -19,5 +19,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 11 | Mac mini vs DGX Spark for Local AI: Same Models, Real Numbers | [11-mac-mini-vs-dgx-spark](11-mac-mini-vs-dgx-spark/) |
 | 12 | Prompt Injection: My AI Agent Obeyed a Web Page | [12-prompt-injection](12-prompt-injection/) |
 | 13 | Ollama vs llama.cpp vs vLLM: Which Should You Use? | [13-ollama-vs-llamacpp-vs-vllm](13-ollama-vs-llamacpp-vs-vllm/) |
+| 15 | MCP Tool Poisoning: My AI Agent Obeyed a Tool Description | [15-mcp-tool-poisoning](15-mcp-tool-poisoning/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
