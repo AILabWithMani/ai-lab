@@ -1,0 +1,17 @@
+model,engine,tokens,prompt_tps,gen_tps_after,peak_gb
+Qwen3-30B-A3B-4bit,MLX,4096,2773,92.0,18.314
+Qwen3-30B-A3B-4bit,MLX,32768,1177,41.9,21.052
+Qwen3-30B-A3B-Q4_K_M,llama.cpp,4096,1514,81.8,0
+Qwen3-30B-A3B-Q4_K_M,llama.cpp,32768,564,32.2,0
+Qwen3-32B-4bit,MLX,4096,363,14.3,20.321
+Qwen3-32B-4bit,MLX,32768,247,9.5,27.804
+Qwen3-32B-Q4_K_M,llama.cpp,4096,267,12.7,0
+Qwen3-32B-Q4_K_M,llama.cpp,32768,151,7.9,0
+Qwen3-8B-4bit,MLX,4096,1977,54.9,5.963
+Qwen3-8B-4bit,MLX,32768,1094,29.8,10.128
+Qwen3-8B-Q4_K_M,llama.cpp,4096,1207,49.1,0
+Qwen3-8B-Q4_K_M,llama.cpp,32768,601,26.8,0
+gpt-oss-20b-MXFP4,llama.cpp,4096,1819,85.6,0
+gpt-oss-20b-MXFP4,llama.cpp,32768,1143,58.2,0
+gpt-oss-20b-MXFP4-Q8,MLX,4096,3131,82.9,12.976
+gpt-oss-20b-MXFP4-Q8,MLX,32768,2295,62.2,13.737

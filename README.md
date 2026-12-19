@@ -21,5 +21,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 13 | Ollama vs llama.cpp vs vLLM: Which Should You Use? | [13-ollama-vs-llamacpp-vs-vllm](13-ollama-vs-llamacpp-vs-vllm/) |
 | 15 | MCP Tool Poisoning: My AI Agent Obeyed a Tool Description | [15-mcp-tool-poisoning](15-mcp-tool-poisoning/) |
 | 16 | How Much VRAM Do You Need for Local LLMs? | [16-vram-local-llm](16-vram-local-llm/) |
+| 17 | MLX vs llama.cpp on Mac mini: Which Is Faster? | [17-mlx-vs-llamacpp](17-mlx-vs-llamacpp/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
