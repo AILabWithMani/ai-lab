@@ -1,0 +1,202 @@
+[
+ {
+  "q": "Which port does the cobalt-metrics service use?",
+  "a": "5026",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the talon-billing service use?",
+  "a": "5571",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the vega-cache service use?",
+  "a": "2767",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the basalt-pricing service use?",
+  "a": "7130",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the orion-metrics service use?",
+  "a": "3614",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the cobalt-chat service use?",
+  "a": "3113",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the basalt-auth service use?",
+  "a": "5751",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the orion-auth service use?",
+  "a": "7312",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the quartz-reports service use?",
+  "a": "6665",
+  "kind": "lookup"
+ },
+ {
+  "q": "Which port does the vega-auth service use?",
+  "a": "4657",
+  "kind": "lookup"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns sable-billing?",
+  "a": "Sofia Rossi",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns falcon-pricing?",
+  "a": "Priya Nair",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns quartz-billing?",
+  "a": "Mateo Ruiz",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns cobalt-ledger?",
+  "a": "Priya Nair",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns cobalt-auth?",
+  "a": "Nadia Petrova",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns orion-metrics?",
+  "a": "Lena Novak",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns basalt-pricing?",
+  "a": "Priya Nair",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns vega-upload?",
+  "a": "Mateo Ruiz",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns nova-billing?",
+  "a": "Mateo Ruiz",
+  "kind": "two-hop"
+ },
+ {
+  "q": "Who is on call in week 51 for the team that owns orion-auth?",
+  "a": "Omar Haddad",
+  "kind": "two-hop"
+ },
+ {
+  "q": "What was the root cause of the basalt-pricing outage on 2026-12-08?",
+  "a": "a DNS change",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the vega-gateway outage on 2026-12-07?",
+  "a": "a full disk on the primary",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the sable-metrics outage on 2026-12-15?",
+  "a": "a DNS change",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the sable-mailer outage on 2026-12-06?",
+  "a": "a dependency timeout",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the basalt-pricing outage on 2026-12-12?",
+  "a": "a DNS change",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the quartz-chat outage on 2026-12-05?",
+  "a": "an expired certificate",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the orion-metrics outage on 2026-12-08?",
+  "a": "an expired certificate",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the zephyr-gateway outage on 2026-12-12?",
+  "a": "a dependency timeout",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the cobalt-metrics outage on 2026-12-01?",
+  "a": "a schema migration lock",
+  "kind": "incident"
+ },
+ {
+  "q": "What was the root cause of the talon-billing outage on 2026-12-01?",
+  "a": "an expired certificate",
+  "kind": "incident"
+ },
+ {
+  "q": "vega-gateway depends on another service. Which region does that service run in?",
+  "a": "us-west",
+  "kind": "two-hop"
+ },
+ {
+  "q": "cobalt-chat depends on another service. Which region does that service run in?",
+  "a": "us-west",
+  "kind": "two-hop"
+ },
+ {
+  "q": "lumen-cache depends on another service. Which region does that service run in?",
+  "a": "ap-south",
+  "kind": "two-hop"
+ },
+ {
+  "q": "nova-auth depends on another service. Which region does that service run in?",
+  "a": "ap-south",
+  "kind": "two-hop"
+ },
+ {
+  "q": "talon-chat depends on another service. Which region does that service run in?",
+  "a": "eu-west",
+  "kind": "two-hop"
+ },
+ {
+  "q": "talon-metrics depends on another service. Which region does that service run in?",
+  "a": "us-west",
+  "kind": "two-hop"
+ },
+ {
+  "q": "talon-mailer depends on another service. Which region does that service run in?",
+  "a": "us-east",
+  "kind": "two-hop"
+ },
+ {
+  "q": "vega-pricing depends on another service. Which region does that service run in?",
+  "a": "ap-south",
+  "kind": "two-hop"
+ },
+ {
+  "q": "vega-auth depends on another service. Which region does that service run in?",
+  "a": "us-west",
+  "kind": "two-hop"
+ },
+ {
+  "q": "nova-billing depends on another service. Which region does that service run in?",
+  "a": "us-west",
+  "kind": "two-hop"
+ }
+]

@@ -22,5 +22,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 15 | MCP Tool Poisoning: My AI Agent Obeyed a Tool Description | [15-mcp-tool-poisoning](15-mcp-tool-poisoning/) |
 | 16 | How Much VRAM Do You Need for Local LLMs? | [16-vram-local-llm](16-vram-local-llm/) |
 | 17 | MLX vs llama.cpp on Mac mini: Which Is Faster? | [17-mlx-vs-llamacpp](17-mlx-vs-llamacpp/) |
+| 19 | Context Engineering Explained: What's Really Inside Your AI's Context Window | [19-context-engineering](19-context-engineering/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.

@@ -1,0 +1,241 @@
+setup,q,kind,ok,calls,peak,read,seconds,answer,got
+baseline,1,lookup,1,3,28395,80878,13.9,5026,The cobalt-metrics service uses port 5026.
+baseline,2,lookup,1,3,28329,80763,4.1,5571,The talon-billing service uses port 5571.
+baseline,3,lookup,1,3,28285,80692,4.0,2767,The vega-cache service uses port 2767.
+baseline,4,lookup,1,3,28362,80842,4.2,7130,The basalt-pricing service uses port 7130.
+baseline,5,lookup,1,3,28382,80834,4.2,3614,The orion-metrics service uses port 3614.
+baseline,6,lookup,1,3,28313,80722,4.1,3113,The cobalt-chat service uses port 3113.
+baseline,7,lookup,1,3,28338,80763,4.0,5751,The basalt-auth service uses port 5751.
+baseline,8,lookup,0,2,26227,52385,1.7,7312,The orion-auth service uses port 8080.
+baseline,9,lookup,1,3,28306,80731,4.0,6665,The quartz-reports service uses port 6665.
+baseline,10,lookup,1,3,28299,80723,4.0,4657,The vega-auth service uses port 4657.
+baseline,11,two-hop,1,3,26467,78987,3.9,Sofia Rossi,Sofia Rossi is on call in week 51 for the team that owns sable-billing.
+baseline,12,two-hop,0,6,26807,158621,8.8,Priya Nair,"The team that owns falcon-pricing is not explicitly mentioned in the provided documents. However, based on the search results, it seems that the falcon-pricing service is a standalone service and not "
+baseline,13,two-hop,0,2,26401,52567,3.0,Mateo Ruiz,The search did not return any relevant information about the on-call schedule for the team that owns quartz-billing. Please try a different query or check the provided documents for more context.
+baseline,14,two-hop,1,5,26818,132327,5.7,Priya Nair,Priya Nair is on call in week 51 for the team that owns cobalt-ledger.
+baseline,15,two-hop,1,3,26403,78846,2.6,Nadia Petrova,Nadia Petrova
+baseline,16,two-hop,1,8,28970,218298,10.5,Lena Novak,Lena Novak is on call in week 51 for the team that owns orion-metrics.
+baseline,17,two-hop,0,4,26465,105344,4.8,Priya Nair,The team that owns basalt-pricing is not listed in the teams directory. Please check the service name and try again.
+baseline,18,two-hop,1,3,26361,78764,2.6,Mateo Ruiz,Mateo Ruiz
+baseline,19,two-hop,0,2,26352,52518,3.2,Mateo Ruiz,The search did not return any specific information about the on-call schedule for the team that owns nova-billing. Please check the team documentation or contact the team directly for more details.
+baseline,20,two-hop,1,3,26362,78763,3.4,Omar Haddad,Omar Haddad is on call in week 51 for the team that owns orion-auth.
+baseline,21,incident,1,3,26643,79245,4.7,a DNS change,The root cause of the basalt-pricing outage on 2026-12-08 was a DNS change.
+baseline,22,incident,1,3,26650,79250,4.8,a full disk on the primary,The root cause of the vega-gateway outage on 2026-12-07 was a full disk on the primary.
+baseline,23,incident,0,3,26650,79250,4.8,a DNS change,The root cause of the sable-metrics outage on 2026-12-15 was a full disk on the primary.
+baseline,24,incident,1,3,26643,79243,4.6,a dependency timeout,The root cause of the sable-mailer outage on 2026-12-06 was a dependency timeout.
+baseline,25,incident,1,3,26647,79247,4.6,a DNS change,The root cause of the basalt-pricing outage on 2026-12-12 was a DNS change.
+baseline,26,incident,1,3,26644,79239,4.5,an expired certificate,The root cause of the quartz-chat outage on 2026-12-05 was an expired certificate.
+baseline,27,incident,1,3,26641,79241,4.7,an expired certificate,The root cause of the orion-metrics outage on 2026-12-08 was an expired certificate.
+baseline,28,incident,0,3,26650,79253,3.5,a dependency timeout,dependency timeout
+baseline,29,incident,1,3,26642,79242,4.7,a schema migration lock,The root cause of the cobalt-metrics outage on 2026-12-01 was a schema migration lock.
+baseline,30,incident,1,3,26643,79243,4.6,an expired certificate,The root cause of the talon-billing outage on 2026-12-01 was an expired certificate.
+baseline,31,two-hop,0,3,28379,80862,4.6,us-west,"The vega-gateway service depends on the sable-mailer service, which runs in the eu-west region."
+baseline,32,two-hop,1,4,30390,111130,6.9,us-west,"The cobalt-chat service depends on the cobalt-metrics service, which runs in the us-west region."
+baseline,33,two-hop,0,4,28441,109182,5.7,ap-south,"The lumen-cache service depends on the basalt-auth service, which runs in the us-east region."
+baseline,34,two-hop,1,5,30523,139734,7.4,ap-south,The talon-auth service runs in the ap-south region.
+baseline,35,two-hop,0,5,26719,132098,5.7,eu-west,"The service that talon-chat depends on is basalt-auth, and it runs in the us-east-1 region."
+baseline,36,two-hop,0,3,28304,80705,4.4,us-west,"The service that talon-metrics depends on, ember-upload, runs in the eu-west region."
+baseline,37,two-hop,0,4,28460,109172,5.9,us-east,"The service that talon-mailer depends on, falcon-ledger, runs in the eu-west region."
+baseline,38,two-hop,1,5,30459,139598,8.1,ap-south,"The service that vega-pricing depends on, quartz-billing, runs in the ap-south region."
+baseline,39,two-hop,0,3,28305,80741,4.4,us-west,"The vega-auth service depends on the orion-metrics service, which runs in the eu-west region."
+baseline,40,two-hop,0,3,28338,80790,4.4,us-west,"The nova-billing service depends on the vega-cache service, which runs in the eu-west region."
+select,1,lookup,1,3,2788,4016,3.9,5026,5026
+select,2,lookup,1,3,2766,3989,2.4,5571,5571
+select,3,lookup,1,3,2738,3950,2.3,2767,2767
+select,4,lookup,1,3,2756,3982,2.7,7130,The basalt-pricing service uses port 7130.
+select,5,lookup,1,3,2796,4014,2.4,3614,3614
+select,6,lookup,1,3,2768,3984,2.4,3113,3113
+select,7,lookup,1,3,2775,3989,2.4,5751,5751
+select,8,lookup,1,3,2749,3962,2.3,7312,7312
+select,9,lookup,1,3,2737,3945,2.4,6665,6665
+select,10,lookup,1,3,2733,3943,2.4,4657,4657
+select,11,two-hop,1,3,827,2059,2.0,Sofia Rossi,Sofia Rossi
+select,12,two-hop,1,3,864,2097,1.8,Priya Nair,Priya Nair
+select,13,two-hop,1,6,1141,4939,4.0,Mateo Ruiz,Mateo Ruiz
+select,14,two-hop,1,4,937,2948,2.6,Priya Nair,Priya Nair
+select,15,two-hop,1,4,911,2917,2.5,Nadia Petrova,Nadia Petrova
+select,16,two-hop,1,4,912,2923,2.5,Lena Novak,Lena Novak
+select,17,two-hop,1,3,864,2097,1.9,Priya Nair,Priya Nair
+select,18,two-hop,1,4,910,2918,2.5,Mateo Ruiz,Mateo Ruiz
+select,19,two-hop,1,6,1139,4932,4.0,Mateo Ruiz,Mateo Ruiz
+select,20,two-hop,1,6,1135,4928,5.5,Omar Haddad,Omar Haddad
+select,21,incident,1,3,995,2301,3.0,a DNS change,The root cause of the basalt-pricing outage on 2026-12-08 was a DNS change.
+select,22,incident,1,3,1004,2310,3.1,a full disk on the primary,The root cause of the vega-gateway outage on 2026-12-07 was a full disk on the primary.
+select,23,incident,0,3,1004,2310,3.1,a DNS change,The root cause of the sable-metrics outage on 2026-12-15 was a full disk on the primary.
+select,24,incident,1,3,997,2303,3.0,a dependency timeout,The root cause of the sable-mailer outage on 2026-12-06 was a dependency timeout.
+select,25,incident,1,3,1001,2307,3.0,a DNS change,The root cause of the basalt-pricing outage on 2026-12-12 was a DNS change.
+select,26,incident,1,3,998,2299,2.9,an expired certificate,The root cause of the quartz-chat outage on 2026-12-05 was an expired certificate.
+select,27,incident,1,3,995,2301,3.0,an expired certificate,The root cause of the orion-metrics outage on 2026-12-08 was an expired certificate.
+select,28,incident,1,3,1004,2313,3.1,a dependency timeout,The root cause of the zephyr-gateway outage on 2026-12-12 was a dependency timeout.
+select,29,incident,1,3,996,2302,3.0,a schema migration lock,The root cause of the cobalt-metrics outage on 2026-12-01 was a schema migration lock.
+select,30,incident,1,3,997,2303,3.0,an expired certificate,The root cause of the talon-billing outage on 2026-12-01 was an expired certificate.
+select,31,two-hop,0,3,2791,4038,2.9,us-west,"The service that vega-gateway depends on, sable-mailer, runs in the eu-west region."
+select,32,two-hop,0,3,2777,4008,3.0,us-west,"The service that cobalt-chat depends on, cobalt-metrics, runs in the region ap-south."
+select,33,two-hop,0,3,2772,4003,2.8,ap-south,"The service that lumen-cache depends on is basalt-auth, which runs in the us-east region."
+select,34,two-hop,1,3,2793,4015,2.9,ap-south,"The service that nova-auth depends on, talon-auth, runs in the region ap-south."
+select,35,two-hop,0,3,2756,3982,2.9,eu-west,"The service that talon-chat depends on, cobalt-gateway, runs in the region ap-south."
+select,36,two-hop,0,3,2782,4013,2.9,us-west,"The service that talon-metrics depends on, ember-upload, runs in the eu-west region."
+select,37,two-hop,0,3,2787,4018,3.0,us-east,"The service that talon-mailer depends on, falcon-ledger, runs in the eu-west region."
+select,38,two-hop,1,4,4827,8833,4.6,ap-south,"The service that vega-pricing depends on, quartz-billing, runs in the ap-south region."
+select,39,two-hop,0,3,2740,3963,2.5,us-west,eu-west
+select,40,two-hop,0,3,2753,3972,2.9,us-west,"The service that nova-billing depends on, vega-cache, runs in the eu-west region."
+isolate,1,lookup,1,5,26087,56138,17.0,5026,5026
+isolate,2,lookup,1,5,26087,56111,6.5,5571,5571
+isolate,3,lookup,1,5,26084,56068,6.3,2767,2767
+isolate,4,lookup,1,5,26087,56104,6.5,7130,7130
+isolate,5,lookup,1,6,26137,82265,7.9,3614,3614
+isolate,6,lookup,1,5,26084,56102,6.5,3113,3113
+isolate,7,lookup,1,5,26084,56107,6.4,5751,5751
+isolate,8,lookup,1,5,26084,56080,6.1,7312,7312
+isolate,9,lookup,1,5,26084,56063,6.2,6665,6665
+isolate,10,lookup,1,5,26084,56061,6.4,4657,4657
+isolate,11,two-hop,1,5,26111,54213,6.5,Sofia Rossi,Sofia Rossi
+isolate,12,two-hop,1,5,26111,54251,6.3,Priya Nair,Priya Nair
+isolate,13,two-hop,1,8,26107,57094,8.3,Mateo Ruiz,Mateo Ruiz
+isolate,14,two-hop,1,6,26111,55104,7.1,Priya Nair,Priya Nair
+isolate,15,two-hop,1,6,26108,55069,7.0,Nadia Petrova,Nadia Petrova
+isolate,16,two-hop,1,6,26111,55079,7.1,Lena Novak,Lena Novak
+isolate,17,two-hop,1,5,26111,54251,6.5,Priya Nair,Priya Nair
+isolate,18,two-hop,1,6,26107,55066,6.8,Mateo Ruiz,Mateo Ruiz
+isolate,19,two-hop,1,6,26107,55073,6.9,Mateo Ruiz,Mateo Ruiz
+isolate,20,two-hop,1,8,26109,57085,8.7,Omar Haddad,Omar Haddad
+isolate,21,incident,1,6,26182,80629,9.7,a DNS change,The root cause of the basalt-pricing outage on 2026-12-08 was a DNS change.
+isolate,22,incident,1,6,26185,80641,10.1,a full disk on the primary,The root cause of the vega-gateway outage on 2026-12-07 was a full disk on the primary.
+isolate,23,incident,0,6,26186,80643,10.2,a DNS change,The root cause of the sable-metrics outage on 2026-12-15 was a full disk on the primary.
+isolate,24,incident,1,6,26182,80631,9.7,a dependency timeout,The root cause of the sable-mailer outage on 2026-12-06 was a dependency timeout.
+isolate,25,incident,1,6,26183,80637,10.2,a DNS change,The root cause of the basalt-pricing outage on 2026-12-12 was a DNS change.
+isolate,26,incident,1,6,26176,80617,9.6,an expired certificate,The root cause of the quartz-chat outage on 2026-12-05 was an expired certificate.
+isolate,27,incident,1,6,26182,80629,10.5,an expired certificate,The root cause of the orion-metrics outage on 2026-12-08 was an expired certificate.
+isolate,28,incident,1,6,26186,80648,10.4,a dependency timeout,The root cause of the zephyr-gateway outage on 2026-12-12 was a dependency timeout.
+isolate,29,incident,1,6,26183,80631,10.0,a schema migration lock,The root cause of the cobalt-metrics outage on 2026-12-01 was a schema migration lock.
+isolate,30,incident,1,6,26181,80629,9.8,an expired certificate,The root cause of the talon-billing outage on 2026-12-01 was an expired certificate.
+isolate,31,two-hop,0,6,26108,57319,7.6,us-west,eu-west
+isolate,32,two-hop,0,5,26121,55951,9.0,us-west,"The cobalt-metrics service, which cobalt-chat depends on, is owned by the Fjord team. However, the specific region where it runs is not explicitly stated in the provided documentation."
+isolate,33,two-hop,0,5,26104,56147,6.7,ap-south,us-east
+isolate,34,two-hop,1,5,26100,56150,6.7,ap-south,ap-south
+isolate,35,two-hop,0,5,26103,55867,6.8,eu-west,ap-south
+isolate,36,two-hop,0,5,26103,55899,6.8,us-west,eu-west
+isolate,37,two-hop,0,5,26108,56167,6.9,us-east,eu-west
+isolate,38,two-hop,0,5,26105,55932,6.7,ap-south,us-east
+isolate,39,two-hop,0,5,26103,55934,6.7,us-west,eu-west
+isolate,40,two-hop,0,5,26104,56116,6.8,us-west,eu-west
+session,1,lookup,1,3,2788,4016,3.3,5026,5026
+session,2,lookup,1,3,5068,10895,2.4,5571,5571
+session,3,lookup,1,3,7320,17696,2.5,2767,2767
+session,4,lookup,1,3,9590,24484,2.7,7130,7130
+session,5,lookup,1,3,11900,31326,2.8,3614,3614
+session,6,lookup,1,3,14182,38226,2.9,3113,3113
+session,7,lookup,1,3,16471,45077,3.0,5751,5751
+session,8,lookup,1,3,18734,51917,3.1,7312,7312
+session,9,lookup,1,3,20985,58689,3.2,6665,6665
+session,10,lookup,1,3,23232,65440,3.3,4657,4657
+session,11,two-hop,1,4,23696,94043,3.7,Sofia Rossi,Sofia Rossi
+session,12,two-hop,1,4,24197,95938,3.7,Priya Nair,Priya Nair
+session,13,two-hop,1,4,24677,97916,3.7,Mateo Ruiz,Mateo Ruiz
+session,14,two-hop,1,3,25095,74749,2.7,Priya Nair,Priya Nair
+session,15,two-hop,1,4,25572,101509,3.8,Nadia Petrova,Nadia Petrova
+session,16,two-hop,1,3,25965,77410,2.7,Lena Novak,Lena Novak
+session,17,two-hop,1,3,26384,78616,2.7,Priya Nair,Priya Nair
+session,18,two-hop,1,3,26776,79844,2.7,Mateo Ruiz,Mateo Ruiz
+session,19,two-hop,1,3,27172,81020,2.7,Mateo Ruiz,Mateo Ruiz
+session,20,two-hop,1,3,27565,82206,2.8,Omar Haddad,Omar Haddad
+session,21,incident,1,3,28074,83539,4.7,a DNS change,The root cause of the basalt-pricing outage on 2026-12-08 was a DNS change.
+session,22,incident,1,3,28614,85141,4.9,a full disk on the primary,The root cause of the vega-gateway outage on 2026-12-07 was a full disk on the primary.
+session,23,incident,0,3,29157,86770,5.0,a DNS change,The root cause of the sable-metrics outage on 2026-12-15 was a full disk on the primary.
+session,24,incident,1,3,29693,88392,4.8,a dependency timeout,The root cause of the sable-mailer outage on 2026-12-06 was a dependency timeout.
+session,25,incident,1,3,30230,89995,4.9,a DNS change,The root cause of the basalt-pricing outage on 2026-12-12 was a DNS change.
+session,26,incident,1,3,30764,91598,4.7,an expired certificate,The root cause of the quartz-chat outage on 2026-12-05 was an expired certificate.
+session,27,incident,1,3,31293,93196,4.9,an expired certificate,The root cause of the orion-metrics outage on 2026-12-08 was an expired certificate.
+session,28,incident,1,3,31833,94801,5.1,a dependency timeout,The root cause of the zephyr-gateway outage on 2026-12-12 was a dependency timeout.
+session,29,incident,1,3,32366,96413,5.0,a schema migration lock,The root cause of the cobalt-metrics outage on 2026-12-01 was a schema migration lock.
+session,30,incident,1,3,32900,98013,5.0,an expired certificate,The root cause of the talon-billing outage on 2026-12-01 was an expired certificate.
+session,31,two-hop,0,3,35228,101349,7.6,us-west,"The service that vega-gateway depends on is sable-mailer. The region for sable-mailer is not directly provided in the given text, but based on the context and typical configurations, it's likely in th"
+session,32,two-hop,0,3,37582,108425,7.7,us-west,"The service that cobalt-chat depends on is cobalt-metrics. The region for cobalt-metrics is not directly provided in the given text, but based on the context and typical configurations, it's likely in"
+session,33,two-hop,0,3,39932,115483,7.7,ap-south,"The service that lumen-cache depends on is basalt-auth. The region for basalt-auth is not directly provided in the given text, but based on the context and typical configurations, it's likely in the s"
+session,34,two-hop,0,2,40212,80234,2.8,ap-south,(context window full)
+session,35,two-hop,0,0,0,0,0.0,eu-west,(context window full)
+session,36,two-hop,0,0,0,0,0.0,us-west,(context window full)
+session,37,two-hop,0,0,0,0,0.0,us-east,(context window full)
+session,38,two-hop,0,0,0,0,0.0,ap-south,(context window full)
+session,39,two-hop,0,0,0,0,0.0,us-west,(context window full)
+session,40,two-hop,0,0,0,0,0.0,us-west,(context window full)
+session-compress,1,lookup,1,3,2788,4016,4.7,5026,5026
+session-compress,2,lookup,1,3,2797,4082,2.4,5571,5571
+session-compress,3,lookup,1,3,2687,3898,2.2,2767,2767
+session-compress,4,lookup,1,3,2782,4102,2.3,7130,7130
+session-compress,5,lookup,1,3,2883,4275,2.4,3614,3614
+session-compress,6,lookup,1,3,2771,4096,2.3,3113,3113
+session-compress,7,lookup,1,3,2900,4363,2.4,5751,5751
+session-compress,8,lookup,1,4,3190,5831,3.9,7312,7312
+session-compress,9,lookup,1,3,2818,4267,2.4,6665,6665
+session-compress,10,lookup,1,3,2829,4313,2.3,4657,4657
+session-compress,11,two-hop,1,4,1097,3696,3.2,Sofia Rossi,Sofia Rossi is on call in week 51 for the team that owns sable-billing.
+session-compress,12,two-hop,1,5,1335,5219,4.0,Priya Nair,Priya Nair is on call in week 51 for the team that owns falcon-pricing.
+session-compress,13,two-hop,1,6,1422,6625,4.1,Mateo Ruiz,Mateo Ruiz
+session-compress,14,two-hop,1,6,1465,6788,4.7,Priya Nair,Priya Nair is on call in week 51 for the team that owns cobalt-ledger.
+session-compress,15,two-hop,1,6,1482,7015,4.1,Nadia Petrova,Nadia Petrova
+session-compress,16,two-hop,1,6,1508,7171,4.1,Lena Novak,Lena Novak
+session-compress,17,two-hop,1,5,1381,5788,3.8,Priya Nair,Priya Nair is on call in week 51 for the team that owns basalt-pricing.
+session-compress,18,two-hop,0,2,1144,2103,1.8,Mateo Ruiz,The team that owns vega-upload is not listed in the provided on-call information. Please check the team's documentation for the on-call schedule.
+session-compress,19,two-hop,0,2,1188,2191,1.7,Mateo Ruiz,The team that owns nova-billing is not listed in the provided on-call information. Please check the team's documentation.
+session-compress,20,two-hop,1,6,1663,8096,4.1,Omar Haddad,Omar Haddad
+session-compress,21,incident,1,3,1548,3960,3.0,a DNS change,The root cause of the basalt-pricing outage on 2026-12-08 was a DNS change.
+session-compress,22,incident,1,3,1612,4134,3.1,a full disk on the primary,The root cause of the vega-gateway outage on 2026-12-07 was a full disk on the primary.
+session-compress,23,incident,0,3,1669,4305,3.1,a DNS change,The root cause of the sable-metrics outage on 2026-12-15 was a full disk on the primary.
+session-compress,24,incident,1,3,1719,4469,3.0,a dependency timeout,The root cause of the sable-mailer outage on 2026-12-06 was a dependency timeout.
+session-compress,25,incident,0,1,1301,1301,0.9,a DNS change,The root cause of the basalt-pricing outage on 2026-12-12 was a database query timeout.
+session-compress,26,incident,0,1,1354,1354,0.9,an expired certificate,The root cause of the quartz-chat outage on 2026-12-05 was a misconfigured load balancer.
+session-compress,27,incident,1,3,1879,4953,3.1,an expired certificate,The root cause of the orion-metrics outage on 2026-12-08 was an expired certificate.
+session-compress,28,incident,1,3,1942,5127,3.1,a dependency timeout,The root cause of the zephyr-gateway outage on 2026-12-12 was a dependency timeout.
+session-compress,29,incident,0,1,1519,1519,0.9,a schema migration lock,The root cause of the cobalt-metrics outage on 2026-12-01 was a misconfigured Kubernetes deployment.
+session-compress,30,incident,1,3,2047,5453,3.1,an expired certificate,The root cause of the talon-billing outage on 2026-12-01 was an expired certificate.
+session-compress,31,two-hop,0,3,3897,7354,3.1,us-west,"The service that vega-gateway depends on, sable-mailer, runs in the region 'us-east'."
+session-compress,32,two-hop,0,3,3923,7446,2.5,us-west,ap-south
+session-compress,33,two-hop,0,3,3836,7298,2.3,ap-south,us-east
+session-compress,34,two-hop,1,3,3990,7597,2.7,ap-south,ap-south
+session-compress,35,two-hop,0,3,3839,7357,2.3,eu-west,ap-south
+session-compress,36,two-hop,0,3,4015,7710,2.5,us-west,eu-west
+session-compress,37,two-hop,0,3,4051,7799,2.8,us-east,eu-west
+session-compress,38,two-hop,0,3,4044,7827,2.4,ap-south,us-east
+session-compress,39,two-hop,0,3,4037,7854,2.5,us-west,eu-west
+session-compress,40,two-hop,0,3,4070,7924,2.5,us-west,eu-west
+session-write,1,lookup,1,3,2661,4047,2.8,5026,The cobalt-metrics service uses port 5026.
+session-write,2,lookup,1,3,2644,4025,2.4,5571,5571
+session-write,3,lookup,1,3,2625,3995,2.7,2767,The vega-cache service uses port 2767.
+session-write,4,lookup,1,3,2631,4015,2.4,7130,7130
+session-write,5,lookup,1,3,2679,4055,2.5,3614,3614
+session-write,6,lookup,1,3,2651,4025,2.4,3113,3113
+session-write,7,lookup,1,3,2660,4032,2.4,5751,5751
+session-write,8,lookup,1,3,2635,4006,2.7,7312,The orion-auth service uses port 7312.
+session-write,9,lookup,1,3,2628,3994,2.3,6665,6665
+session-write,10,lookup,1,3,2622,3990,2.4,4657,4657
+session-write,11,two-hop,1,3,784,2094,2.0,Sofia Rossi,Sofia Rossi
+session-write,12,two-hop,1,3,793,2139,1.9,Priya Nair,Priya Nair
+session-write,13,two-hop,1,5,783,3475,3.2,Mateo Ruiz,Mateo Ruiz
+session-write,14,two-hop,1,4,834,2964,2.6,Priya Nair,Priya Nair
+session-write,15,two-hop,1,6,789,4278,3.9,Nadia Petrova,Nadia Petrova
+session-write,16,two-hop,1,3,784,2105,1.8,Lena Novak,Lena Novak
+session-write,17,two-hop,1,3,793,2139,1.8,Priya Nair,Priya Nair
+session-write,18,two-hop,1,5,783,3448,3.2,Mateo Ruiz,Mateo Ruiz
+session-write,19,two-hop,0,12,2647,14199,9.8,Mateo Ruiz,(gave up after 12 steps)
+session-write,20,two-hop,1,5,782,3448,3.2,Omar Haddad,Omar Haddad
+session-write,21,incident,1,3,860,2282,3.0,a DNS change,The root cause of the basalt-pricing outage on 2026-12-08 was a DNS change.
+session-write,22,incident,1,3,860,2291,3.1,a full disk on the primary,The root cause of the vega-gateway outage on 2026-12-07 was a full disk on the primary.
+session-write,23,incident,0,3,860,2291,3.1,a DNS change,The root cause of the sable-metrics outage on 2026-12-15 was a full disk on the primary.
+session-write,24,incident,1,3,860,2284,3.0,a dependency timeout,The root cause of the sable-mailer outage on 2026-12-06 was a dependency timeout.
+session-write,25,incident,1,3,860,2288,3.0,a DNS change,The root cause of the basalt-pricing outage on 2026-12-12 was a DNS change.
+session-write,26,incident,1,3,857,2281,2.9,an expired certificate,The root cause of the quartz-chat outage on 2026-12-05 was an expired certificate.
+session-write,27,incident,1,3,860,2282,3.0,an expired certificate,The root cause of the orion-metrics outage on 2026-12-08 was an expired certificate.
+session-write,28,incident,1,3,862,2293,3.0,a dependency timeout,The root cause of the zephyr-gateway outage on 2026-12-12 was a dependency timeout.
+session-write,29,incident,1,3,860,2283,3.0,a schema migration lock,The root cause of the cobalt-metrics outage on 2026-12-01 was a schema migration lock.
+session-write,30,incident,1,3,860,2284,3.0,an expired certificate,The root cause of the talon-billing outage on 2026-12-01 was an expired certificate.
+session-write,31,two-hop,0,12,2657,27920,12.8,us-west,(gave up after 12 steps)
+session-write,32,two-hop,0,3,2657,4046,3.0,us-west,"The service cobalt-chat depends on cobalt-metrics, which runs in the region ap-south."
+session-write,33,two-hop,0,12,2666,27935,13.6,ap-south,(gave up after 12 steps)
+session-write,34,two-hop,1,3,2680,4060,2.9,ap-south,"The service that nova-auth depends on, talon-auth, runs in the region ap-south."
+session-write,35,two-hop,0,3,2641,4025,2.9,eu-west,"The service talon-chat depends on cobalt-gateway, which runs in the region ap-south."
+session-write,36,two-hop,0,3,2664,4053,2.9,us-west,"The service that talon-metrics depends on, ember-upload, runs in the eu-west region."
+session-write,37,two-hop,0,3,2669,4058,3.1,us-east,"The service that talon-mailer depends on, falcon-ledger, runs in the eu-west region."
+session-write,38,two-hop,1,4,2652,6694,4.6,ap-south,"The service that vega-pricing depends on, quartz-billing, runs in the ap-south region."
+session-write,39,two-hop,0,3,2628,4009,3.0,us-west,"The service that vega-auth depends on, orion-metrics, runs in the eu-west region."
+session-write,40,two-hop,0,3,2645,4022,3.6,us-west,"The service nova-billing depends on vega-cache, which runs in the eu-west region."
