@@ -1,0 +1,19 @@
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# `--define proofs=off` runs the tests without proving anything.
+config_setting(name = "no_proofs", define_values = {"proofs": "off"})
+
+PROVED = select({":no_proofs": False, "//conditions:default": True})
+
+rattle_library(
+    name = "middle",
+    proved = PROVED,
+    deps = ["//library/std"],
+)
+
+rattle_test(
+    name = "middle_test",
+    size = "small",
+    crate = ":middle",
+    proved = PROVED,
+)
