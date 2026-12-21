@@ -1,0 +1,17 @@
+/// The middle of a range, as in binary search.
+/// Fixed: high - low never overflows, and low + half of it is never above high.
+#[total]
+pub fn middle(low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures { low ≤ result × result ≤ high }
+{
+    low + (high - low) / 2
+}
+
+#[test]
+fn small_ranges() {
+    assert!(middle(0, 10) == 5);
+    assert!(middle(3, 4) == 3);
+    assert!(middle(7, 7) == 7);
+    assert!(middle(1000, 3000) == 2000);
+}
