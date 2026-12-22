@@ -1,0 +1,73 @@
+{
+ "type": "none",
+ "recalled": 0,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 31647,
+ "tokens_out": 9785,
+ "cost": 0.0081,
+ "seconds": 71,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. I don't have any information about you from our conversation so far. If you tell me, I'll use it, though I won't be able to recall it in future conversations unless your app or this chat's memory settings keep it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "I don't know that either. Nothing you've shared so far names the app. You've mentioned lessons, bookings, and reminders, which suggests a scheduling or booking product, but I don't know what it's called. Tell me the name and I'll use it for the rest of this conversation.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "I don't know which Postgres version you use, since nothing you've shared mentions it. I also need to correct my last reply: you never mentioned lessons, bookings, or reminders, so I shouldn't have guessed at what your app does. Your Postgres version is in your database config, your hosting dashboard, or by running `SELECT version();` in psql.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "I don't know who handles the backend on your team. I don't have any information about your team or its roles. Your project's docs, CODEOWNERS file, or team directory would likely name the person, or you could ask your engineering lead.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't know which browser has the login bug, since you haven't described it or mentioned one before now. If you share the browser names and versions where you've seen it, along with the steps to reproduce, I can help you narrow down the cause. Your bug tracker or any error logs you have may also show which browsers were affected.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "I don't know your time zone, since I have no access to your location or system settings. You can check your computer's clock settings, or run `date` in a terminal, which shows the zone abbreviation (such as PST or CET). If you tell me your city, I can tell you its time zone.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "I don't know your monthly cloud budget, since I don't have access to your company's finances or cloud accounts. Your finance team, the cloud provider's billing console (such as AWS Cost Explorer or Azure Cost Management), or whoever manages your team's budgets would have that figure. If you share the budget number, I can help you track spending against it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "I don't know what foods you're allergic to, since I have no access to your medical records or personal health information. Your doctor or an allergist can confirm your allergies through testing, and your medical records or prior test results would list any known ones. If you tell me what you already know about your reactions, I can share general information about those foods, but for anything serious, rely on a medical professional.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't know your dog's name, since I have no access to your personal information or anything beyond this conversation. If you tell me, I'm happy to use it while we chat. If you're asking because you've forgotten it, your vet records, adoption papers, or your dog's license or microchip registration would have it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "I don't know your launch date, since I don't have access to your project plans, calendars, or company information. Your project manager, product roadmap, or release tracker would have the current timeline. If you share the date or the relevant details, I can help you plan the steps leading up to it.",
+   "ok": false,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

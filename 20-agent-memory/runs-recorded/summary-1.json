@@ -1,0 +1,73 @@
+{
+ "type": "summary",
+ "recalled": 7,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 64791,
+ "tokens_out": 24844,
+ "cost": 0.0189,
+ "seconds": 127,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. The conversation so far doesn't include it. If you tell me, I'll use it from here on.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app is called Surf Hub. It's a Flask app for booking surf lessons, with Tom on the frontend and Sarah on the backend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Postgres 16. The app connects through `postgresql+psycopg://` with credentials supplied via environment variables.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend. Tom owns the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "Safari is the browser with the login failure. It's the only one where login fails, and we're still waiting on the output to diagnose it.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're in Lisbon, which runs on WET (Western European Time). Lesson times are stored in UTC, with each lesson keeping its own IANA zone.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "I don't have a monthly cloud budget in our conversation so far, so I can't give you a figure. Check with whoever manages billing for your managed platform, or your finance records, and I can help you plan costs once you have the number.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You mentioned earlier that you have a peanut allergy. Keep that in mind for any food or snacks during the launch push, and if it's serious, make sure you have your prescribed medication with you.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't know your dog's name. The summary mentions a dog causing typos, but it doesn't say what the dog is called. If you tell me, I'll remember it for the rest of our conversation.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "The hard deadline for Surf Hub is March 21. Since you're in Lisbon (WET), that's the date to plan backwards from. If you want, we can settle the data model next, then the API contract, and then map out the milestones.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

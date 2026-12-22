@@ -1,0 +1,73 @@
+{
+ "type": "full",
+ "recalled": 10,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 171385,
+ "tokens_out": 6753,
+ "cost": 0.0205,
+ "seconds": 59,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom. You told me at the start of our conversation.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "Surf Hub. It's a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Postgres 16. You mentioned it earlier when we discussed the database setup.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend, and you handle the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "Safari. You mentioned that login fails only on Safari.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time, which is Europe/Lisbon (WET in winter, WEST in summer).",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly cloud budget is $400, tops.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You mentioned you're allergic to peanuts, so peanut snacks are off the menu for the launch party.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "Your dog's name is Max. He's the one who likes walking on your keyboard.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "You launch on March 21. The client gave you an extra week, so the original March 14 date has moved.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

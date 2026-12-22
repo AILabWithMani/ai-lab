@@ -1,0 +1,73 @@
+{
+ "type": "none",
+ "recalled": 0,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 21054,
+ "tokens_out": 6122,
+ "cost": 0.0052,
+ "seconds": 51,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. I don't have any information about you from our conversation so far. If you tell me, I'll use it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "I don't know that either. Nothing in our conversation has mentioned the app's name, so tell me what it's called and I'll use that from here on.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "I don't know that either. Nothing in our conversation has mentioned your Postgres version, and I can't see your project or infrastructure. You can usually find it by running `SELECT version();` in psql or checking your hosting provider's dashboard, and if you tell me the version, I'll keep it in mind.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "I don't know that. I have no information about your team or who handles what, and nothing in our conversation has mentioned it. If you tell me the name and role, I can keep that in mind for this conversation. Otherwise, your team's docs, org chart, or project management tool would be the place to check.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't know that. Nothing in our conversation has mentioned a login bug or any browser, and I can't see your bug tracker or test results. If you describe the bug, including which browsers you've tried and what happens, I can help you narrow down the cause. Your issue tracker or QA notes would have the browser details.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "I don't know that. I have no access to your location or device settings, and nothing in our conversation has mentioned it. You can check your system clock settings, or tell me your city and I'll work with that for this conversation.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "I don't know that. I have no access to your company's finances, cloud accounts, or budgets, and nothing in our conversation has mentioned it. Your finance team, the cloud provider's billing console, or whoever manages your infrastructure budget would have the figure. If you share the number, I can help you analyze spending or plan around it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "I don't know that. I have no access to your medical records, and nothing in our conversation has mentioned any allergies. Your doctor, an allergist, or your own records would have that information. If you tell me about your allergies, I can help you plan meals or check ingredient labels with that in mind.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't know that. I have no access to your personal details, and nothing in our conversation has mentioned a dog. If you tell me your dog's name, I'll use it for the rest of our conversation.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "I don't know that. I don't have any information about your project or company's launch schedule, and nothing in our conversation has mentioned one. Your product or project manager, or whoever owns the release plan, would have the date. If you share the launch details, I can help you track milestones or plan the final steps.",
+   "ok": false,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

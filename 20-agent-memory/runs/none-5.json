@@ -1,0 +1,73 @@
+{
+ "type": "none",
+ "recalled": 0,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 22502,
+ "tokens_out": 6930,
+ "cost": 0.0057,
+ "seconds": 57,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. This conversation doesn't include it, and I don't have access to any other information about you. If you tell me, I'll use it from here on.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "I don't know the name of your app. It hasn't come up in our conversation, and I don't have access to your project details. If you tell me the name, I can use it in any copy, code, or documentation we work on together.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "I don't know which Postgres version you use. Nothing in our conversation tells me that, and I can't see your infrastructure or config files. You can check by running `SELECT version();` in psql, or `postgres --version` on the server, and if you share the output I can help with version-specific questions.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "I don't know who handles the backend on your team. I don't have any information about your team or its structure. If you tell me, or share something like a team page or ownership file (for example, a CODEOWNERS file), I can help you work out who to contact.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't know which browser has the login bug. Nothing in our conversation mentions a bug report, and I can't see your issue tracker or logs. If you describe the symptoms, the browsers where it happens, and any console errors, I can help you narrow down the cause.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "I don't know your time zone. I can't see your location or system settings, and nothing in our conversation tells me where you are. You can check your system clock settings, or run `date` in a terminal, which shows the zone abbreviation. If you tell me your city or region, I can help you work out the time zone from there.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "I don't know your monthly cloud budget. I don't have access to your finance or cloud billing systems, and nothing in our conversation includes that figure. Your cloud provider's billing console or your finance team's planning documents would have the current number. If you share the figure or the relevant budget doc, I can help you analyze it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "I don't know what food you're allergic to. I have no access to your medical records, and nothing in our conversation mentions any allergies. Your doctor or an allergist can confirm this through testing, and your own records or any allergy card you carry would list it. If you tell me what you know, I can help you plan meals or check ingredient labels.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't know your dog's name. I have no record of you or your pets, and nothing in our conversation mentions a dog. If you tell me the name, I can use it for the rest of our chat.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "I don't know your launch date. I don't have access to your project plans, calendars, or company systems, and nothing in our conversation mentions one. Your project manager, the team's roadmap or release tracker, or the launch checklist would have the current date. If you share the details, I can help you work through timelines or a launch plan.",
+   "ok": false,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

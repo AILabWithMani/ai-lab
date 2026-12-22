@@ -1,0 +1,73 @@
+{
+ "type": "summary",
+ "recalled": 8,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 75233,
+ "tokens_out": 28165,
+ "cost": 0.0216,
+ "seconds": 140,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. Nothing in our conversation tells me who you are. If you tell me, I'll use it. From the summary, I know Sarah owns the backend and Tom the frontend, but I don't know which of them you are.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app is called Surf Hub. It's a Flask app for surf lesson bookings running on Postgres 16.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Surf Hub runs on Postgres 16.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend, and Tom handles the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "Safari has the login failure. The summary doesn't say more about it, so the cause is still open; the next step is to check the Set-Cookie headers and the Storage tab in Web Inspector, then share the error message or status code.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "I don't know your city or time zone. The summary only says Tom still needs to confirm whether the launch date is Lisbon time or another zone, and the app stores bookings in UTC with IANA zones per venue.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "The budget is $400 per month for managed hosting. The plan also includes PITR backups and a tested restore.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "I don't know that. Nothing in our conversation or the Surf Hub project mentions allergies, so I have no information about your food allergies. If you're asking for a medical reason, check with a doctor or allergist.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't know. Nothing in our conversation mentions a dog or any pets, and I don't have any personal details about you beyond the Surf Hub project notes. If you tell me the name, I can use it, but I won't be able to verify it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "The launch deadline moved from March 14 to March 21. Tom still needs to confirm whether the launch date is in Lisbon time or another time zone.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

@@ -1,0 +1,73 @@
+{
+ "type": "notes",
+ "recalled": 9,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 53681,
+ "tokens_out": 9910,
+ "cost": 0.0103,
+ "seconds": 81,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom, according to my saved notes. I can also see that you're building Surf Hub, a surf lesson booking app.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app you're building is called Surf Hub, a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Surf Hub uses PostgreSQL 16, according to your saved notes.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend on Surf Hub, and you handle the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't have any record of a login bug or which browser it affects. You haven't mentioned it in this conversation, and it isn't in my saved notes. If you tell me what you're seeing, I can help you narrow it down.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time, since you're working from Lisbon, Portugal.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Surf Hub's cloud budget is a maximum of $400 per month.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You're allergic to peanuts, so no peanut snacks should be served at the Surf Hub launch party.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "Your dog's name is Max, and he likes walking on your keyboard.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "Surf Hub's hard launch deadline is March 21. It was moved from March 14 after the client granted an extra week.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

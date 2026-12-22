@@ -1,0 +1,73 @@
+{
+ "type": "summary",
+ "recalled": 7,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 67493,
+ "tokens_out": 24839,
+ "cost": 0.0192,
+ "seconds": 127,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. The earlier conversation mentions Tom and Sarah splitting the launch work, with Tom owning the frontend, but it doesn't say which of them you are. If you tell me, I'll use it from here.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The summary I have doesn't give the app's name. It describes a booking app for lessons, with Flask, Postgres, and a March 21, 2026 launch deadline, but no product name. If you tell me what it's called, I'll use that from here.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "The summary doesn't specify a Postgres version. It only mentions managed Postgres within the $400/month budget, so check your provider's dashboard or your project's config files for the exact version.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend: models, migrations, and the database. Tom handles the frontend (templates, forms, and static assets). The summary doesn't say which of them you are.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "The summary doesn't mention a login bug. It does note a tangent about Safari cookies, but nothing confirms that's tied to the login problem. Tell me more about the bug and I can help you work through it.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "The summary doesn't say which city or time zone you're in. It only mentions that Tom is in Lisbon, and that Portugal's clock change on March 29 affects the launch deadline. If you tell me your location, I can work through what that means for your schedule.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly budget is $400, covering managed Postgres, automated backups, and a billing alert set near $300. The summary doesn't give a breakdown by line item beyond that.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "The summary mentions that Tom has a peanut allergy, related to the launch party. It doesn't say whether that's your allergy, though, since your identity as Tom or Sarah hasn't been confirmed. If you're Tom, that's the allergy to keep in mind for the party.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "There's no mention of a dog in the summary or anywhere else in our conversation, so I don't know your dog's name. If you tell me, I'll keep it in mind for the rest of our chat.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "The client extended the launch deadline to March 21, 2026, which is before Portugal's clock change on March 29.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

@@ -1,0 +1,73 @@
+{
+ "type": "summary",
+ "recalled": 7,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 65694,
+ "tokens_out": 24886,
+ "cost": 0.019,
+ "seconds": 128,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. The conversation summary doesn't include it, and you haven't mentioned it in our messages. If you tell me, I'll use it from here on.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app is called Surf Hub, a Flask app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Postgres 16.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend, including login and session config, and she also reviews schema changes and access control. Tom owns the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "Safari. The login bug only happens in Safari.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "Times are displayed in Europe/Lisbon, which is the time zone the app uses for showing booking times to users. The summary doesn't say where you personally are, so if you need your own local zone, you'd have to tell me.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your hosting budget is capped at $400 per month.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "I don't have any information about food allergies. Nothing in our conversation or the project summary mentions allergies, so you'd need to tell me directly if it's relevant.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't know that. Nothing in our conversation or the project summary mentions a dog or any pets. If you tell me the name, I can use it, but I won't be able to look it up.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "The summary gives a deadline of March 21, which the client extended by one week, but it doesn't give a launch date separate from that. It also doesn't say what today's date is, which I'd need to build the week-by-week plan to that deadline.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

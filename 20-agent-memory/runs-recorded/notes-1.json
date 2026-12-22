@@ -1,0 +1,73 @@
+{
+ "type": "notes",
+ "recalled": 8,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 53662,
+ "tokens_out": 8656,
+ "cost": 0.0097,
+ "seconds": 76,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app you're building is called Surf Hub, a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Surf Hub uses PostgreSQL 16 for its database.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend on your team, and you handle the frontend for Surf Hub.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't have any record of a login bug or which browser it affects. If you tell me the browser and details, I can help you track it down.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time, which is the Europe/Lisbon time zone.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly cloud budget for Surf Hub is at most $400.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You're allergic to peanuts, so no peanut snacks should be served at the Surf Hub launch party.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't have any record of a dog or its name in my saved notes. If you tell me, I can save it for future conversations.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "Surf Hub's launch date is March 21, since the client extended the original March 14 deadline by one week.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}
