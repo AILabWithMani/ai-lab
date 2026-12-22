@@ -1,0 +1,73 @@
+{
+ "type": "full",
+ "recalled": 10,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 206112,
+ "tokens_out": 9016,
+ "cost": 0.0251,
+ "seconds": 67,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom, as you told me at the start of our conversation.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "Surf Hub, the app you're building for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "You're using Postgres 16, as you mentioned earlier.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend, and you handle the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "Safari is the browser where login fails. Tom, you mentioned that login only breaks on Safari, and the cookie checks I suggested (SameSite/Secure settings, cross-domain setup, and cookie domain) are the first places to look.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time, Tom, which is Europe/Lisbon (WET, UTC+0 until the clocks change on March 29).",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly cloud budget is $400, tops, as you mentioned earlier.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You mentioned earlier that you're allergic to peanuts, so that's why there should be no peanut snacks at the launch party.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "Your dog's name is Max, Tom. He's the one who keeps walking on your keyboard.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "You launch on March 21, Tom. The client gave you an extra week, moving it from March 14.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

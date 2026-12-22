@@ -1,0 +1,73 @@
+{
+ "type": "summary",
+ "recalled": 9,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 61573,
+ "tokens_out": 22941,
+ "cost": 0.0176,
+ "seconds": 120,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. The conversation summary mentions Tom and Sarah, who split the frontend and backend work, but it doesn't say which of them you are. If you tell me, I can use it from here on.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app is called Surf Hub. It's a Flask-based surf-lesson booking app with a launch deadline of March 21.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Postgres 16, configured through environment variables.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend. Tom handles the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "The summary mentions a Safari login bug, but it doesn't say which specific browser-related details were involved beyond that. Safari is the browser named for the login bug. If you share more about the issue, I can help you work through it.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "Tom's frontend work is on Lisbon time, per the project notes. I don't know which time zone you personally are in, though. If you tell me, I can help with timezone-related questions.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "The budget noted earlier is $400 per month for cloud hosting.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "The project notes mention a peanut allergy in connection with the launch party, but they don't say who has it. I don't have information about your own allergies, so if you want that noted for the party, please tell me directly.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't have any information about a dog or its name. The project notes only cover the Surf Hub app, so if you tell me, I can keep it in mind for future reference.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "The launch deadline is March 21, moved from March 14 after the client granted an extra week. I don't yet know whether that date is end of day in Lisbon or in the client's time zone, which is one of the things Tom still needs to confirm.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

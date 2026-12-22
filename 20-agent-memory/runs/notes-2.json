@@ -1,0 +1,73 @@
+{
+ "type": "notes",
+ "recalled": 9,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 55532,
+ "tokens_out": 8822,
+ "cost": 0.01,
+ "seconds": 73,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom. You're building Surf Hub, a surf lesson booking app.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app you're building is called Surf Hub, a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "We use PostgreSQL 16 for Surf Hub's database.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend on your team, and you handle the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't have any record of a login bug or which browser it affects. If you tell me the browser and the details, I can help you track it down.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time (WET/WEST, UTC+0 in winter and UTC+1 in summer).",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Surf Hub's cloud budget is $400 per month maximum.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You're allergic to peanuts, so the Surf Hub launch party should have no peanut snacks.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "Your dog's name is Max, and he sometimes walks on your keyboard.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "Surf Hub's hard launch deadline is March 21, moved from March 14 after the client granted one more week.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

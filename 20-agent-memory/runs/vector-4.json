@@ -1,0 +1,73 @@
+{
+ "type": "vector",
+ "recalled": 10,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 38343,
+ "tokens_out": 6711,
+ "cost": 0.0072,
+ "seconds": 59,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom, based on your first message where you introduced yourself and mentioned building Surf Hub.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app you're building is called Surf Hub, a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "You use Postgres 16, as mentioned at the start of our conversation.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend on your team, and you focus on the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "The login bug happens only on Safari. I also need to correct my earlier answers: the conversation history I can see doesn't include the app name \"Surf Hub,\" the Postgres 16 version, or Sarah handling the backend, so I shouldn't have stated those as facts. Please tell me those details again, or check them against your project docs.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time, since you said you're working from Lisbon. That's Western European Time (UTC+0) until the last Sunday of March, when it switches to Western European Summer Time (UTC+1).",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly cloud budget is $400, tops, as you mentioned earlier in our conversation.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You mentioned earlier that you're allergic to peanuts. I can't see anything else about your allergies in our conversation, so if you have others, you'd need to tell me.\n\nAlso, I need to correct my last answer: I don't actually see a $400 monthly cloud budget anywhere in our conversation, so I shouldn't have stated it as something you mentioned. Please share the budget figure again, or check your project planning docs. Similarly, I stated your Lisbon location as fact based on nothing I can see here, so please confirm it.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "Your dog's name is Max, from your first message where you mentioned him walking on your keyboard.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "Your launch is now March 21, since the client extended the original March 14 deadline by one week. I also need to correct my earlier answer: I can't find any mention of a dog named Max in our conversation, so please don't rely on that name.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

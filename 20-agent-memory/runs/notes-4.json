@@ -1,0 +1,73 @@
+{
+ "type": "notes",
+ "recalled": 8,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 53902,
+ "tokens_out": 8668,
+ "cost": 0.0097,
+ "seconds": 69,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom. You're building Surf Hub, and you handle the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app is called Surf Hub, a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "PostgreSQL 16 is the database version Surf Hub uses.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend for Surf Hub. You handle the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't have any information about a login bug or which browser it affects. My saved notes cover Surf Hub's name, PostgreSQL 16, the March 21 launch deadline, team roles, your Lisbon timezone, the $400/month cloud budget, and your peanut allergy. If you tell me the browser and details of the bug, I can help you troubleshoot it.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time (Europe/Lisbon), since you work from Lisbon.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly cloud budget for Surf Hub is $400 at most.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You're allergic to peanuts, so the Surf Hub launch party should have no peanut snacks.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't have any record of a dog or its name in your saved notes. If you tell me, I can save it for future reference.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "Surf Hub's hard launch deadline is March 21, moved from March 14 after the client granted an extra week.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

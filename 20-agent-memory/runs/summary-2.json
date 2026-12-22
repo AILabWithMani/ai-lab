@@ -1,0 +1,73 @@
+{
+ "type": "summary",
+ "recalled": 7,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 80769,
+ "tokens_out": 30135,
+ "cost": 0.0231,
+ "seconds": 148,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "I don't know your name. The conversation summary doesn't include it, and you haven't told me in this chat. If you share it, I'll use it from here on.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app is called Surf Hub, a Flask app for surf lesson booking.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "Postgres 16. The tests run against a real Postgres 16 instance rather than SQLite.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah owns the backend. Tom owns the frontend, starting from a static JSON mock of `GET /api/lessons/slots`.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't have any record of a login bug in our conversation. The summary covers login work (secure cookies and Flask-Limiter rate limiting), but it doesn't mention a browser-specific issue. If you tell me which browser you're seeing it in and what happens, I can help you narrow it down.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "I don't know your location or time zone. I don't have that information in our conversation, and I can't see your system settings. If you tell me your city or time zone, I can use it for things like scheduling reminders or displaying lesson times.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Your monthly budget is $400. That's the figure we noted earlier for the project's cloud spend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "The earlier summary notes that you have a peanut allergy. If that's wrong or you want to add other allergies, tell me and I'll make sure it's accurate for the project.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "Your dog's name is Max. The summary notes that Max the dog causes typos in your work, but it doesn't say anything else about him.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "The launch deadline was moved from March 14 to March 21. I assumed today is March 14, but you haven't confirmed that, so let me know if the date is different.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}

@@ -1,0 +1,73 @@
+{
+ "type": "notes",
+ "recalled": 8,
+ "asked": 10,
+ "stale": 0,
+ "tokens_in": 53817,
+ "tokens_out": 9601,
+ "cost": 0.0102,
+ "seconds": 75,
+ "answers": [
+  {
+   "q": "Quick check: what's my name?",
+   "a": "Your name is Tom. You're building Surf Hub, and I have that saved in my notes.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's the app I'm building called?",
+   "a": "The app you're building is called Surf Hub, a web app for booking surf lessons.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which version of Postgres do we use?",
+   "a": "PostgreSQL 16 is the database version Surf Hub uses.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Who on my team handles the backend?",
+   "a": "Sarah handles the backend for Surf Hub. Tom handles the frontend.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "Which browser has the login bug?",
+   "a": "I don't have any record of a login bug or which browser it affects. If you tell me the browser and details, I can help you track it down.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "Which city's time zone am I on?",
+   "a": "You're on Lisbon time, which is the Europe/Lisbon time zone.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's our monthly cloud budget?",
+   "a": "Surf Hub's cloud budget is a maximum of $400 per month.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What food am I allergic to?",
+   "a": "You're allergic to peanuts, so you'll want to keep peanut snacks off the menu at the Surf Hub launch party.",
+   "ok": true,
+   "stale": false
+  },
+  {
+   "q": "What's my dog's name?",
+   "a": "I don't have any record of a dog for you, so I don't know its name. If you tell me, I can save it for future reference.",
+   "ok": false,
+   "stale": false
+  },
+  {
+   "q": "When do we launch?",
+   "a": "Surf Hub's hard launch deadline is March 21. The client extended it by one week from the original March 14.",
+   "ok": true,
+   "stale": false
+  }
+ ],
+ "model": "claude-haiku-5-5"
+}
