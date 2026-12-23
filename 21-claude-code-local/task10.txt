@@ -1,0 +1,8 @@
+Add a `receipt` command. `python -m tinyshop.cli receipt bread=1 apple=1` must print exactly this (items sorted by name):
+
+apple      x1   $0.50
+bread      x1   $2.25
+---------------------
+subtotal        $2.75
+tax             $0.22
+total           $2.97
