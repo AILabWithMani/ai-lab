@@ -36,7 +36,11 @@ python3 tap.py                            # optional: a pass-through recorder on
 ```
 
 `run.py` gives each arm a clean `CLAUDE_CONFIG_DIR` (no plugins, MCP or CLAUDE.md). The `claude` arm needs a normal
-Claude Code sign-in. `termrec/` holds the scripts that screen-recorded the runs shown in the video.
+Claude Code sign-in.
+
+**Safety:** runs use `--dangerously-skip-permissions`, and the hidden tests run model-written code, both with your
+user's permissions and environment. Run them in a throwaway VM or container with nothing secret in it. The `claude`
+arm links your Claude Code sign-in into `cc-home-claude/` (git-ignored here): never commit that folder. `termrec/` holds the scripts that screen-recorded the runs shown in the video.
 
 ## Results (DGX Spark, 2026-12-22/23, 3 trials × 10 tasks)
 
