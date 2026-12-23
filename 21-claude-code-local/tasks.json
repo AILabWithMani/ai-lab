@@ -1,0 +1,22 @@
+[
+ {"id": "t01_qty", "name": "fix a wrong total",
+  "prompt": "The cart subtotal is wrong when you buy more than one of something: 3 apples should cost $1.50. Fix it."},
+ {"id": "t02_failing", "name": "make a failing test pass",
+  "prompt": "One test in tests/ fails. Find out why and fix the code, not the test."},
+ {"id": "t03_currency", "name": "add a CLI option",
+  "prompt": "Add a --currency option to the `total` command. USD is the default and prints like $2.97. EUR converts the total at 0.92 and prints like €2.73. GBP converts at 0.79 and prints like £2.35. Round converted amounts to cents."},
+ {"id": "t04_rename", "name": "rename across files",
+  "prompt": "Rename the function calc_tax to tax_for everywhere in the project. Don't leave the old name behind."},
+ {"id": "t05_trace", "name": "fix a crash from a stack trace",
+  "prompt": "Our app crashed with this:\n\nTraceback (most recent call last):\n  File \"app.py\", line 12, in <module>\n    print(inv.count(\"milk\"))\n  File \"tinyshop/inventory.py\", line 9, in count\n    return self.stock[item]\nKeyError: 'milk'\n\nAn item we have never stocked should count as 0, and taking one should raise the same ValueError as any other shortage. Fix it."},
+ {"id": "t06_validate", "name": "add input checks",
+  "prompt": "Cart.add should reject bad input. Raise ValueError when qty is zero, negative or not an int (True and False don't count as ints). Raise KeyError naming the item when the item isn't in PRICES."},
+ {"id": "t07_codes", "name": "add a feature",
+  "prompt": "Add discount codes to the cart: Cart.apply_code(code) uses prices.CODES. Codes are case-insensitive and surrounding spaces are ignored. An unknown code raises ValueError. Applying a second code replaces the first. The discount applies to the subtotal before tax, so total() is the discounted subtotal plus tax on it, rounded to cents."},
+ {"id": "t08_csv", "name": "read a file",
+  "prompt": "Add tinyshop/files.py with load_cart(path) that reads a CSV file of `item,qty` lines into a Cart. Skip blank lines and lines starting with #. A header line `item,qty` may or may not be there. Allow spaces around values."},
+ {"id": "t09_json", "name": "add JSON output",
+  "prompt": "Add a --json flag to the `total` command. With it, print a JSON object with keys subtotal, tax, total (numbers) and items (item name to quantity) instead of the $ line."},
+ {"id": "t10_receipt", "name": "match an exact format",
+  "prompt": "Add a `receipt` command. `python -m tinyshop.cli receipt bread=1 apple=1` must print exactly this (items sorted by name):\n\napple      x1   $0.50\nbread      x1   $2.25\n---------------------\nsubtotal        $2.75\ntax             $0.22\ntotal           $2.97\n"}
+]
