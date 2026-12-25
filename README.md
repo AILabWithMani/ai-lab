@@ -24,5 +24,8 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 17 | MLX vs llama.cpp on Mac mini: Which Is Faster? | [17-mlx-vs-llamacpp](17-mlx-vs-llamacpp/) |
 | 18 | Anthropic's Rattle: What "Verified" Code Actually Proves | [18-rattle-verified](18-rattle-verified/) |
 | 19 | Context Engineering Explained: What's Really Inside Your AI's Context Window | [19-context-engineering](19-context-engineering/) |
+| 20 | AI Agent Memory Explained: I Tested 4 Types on One Agent | [20-agent-memory](20-agent-memory/) |
+| 21 | Claude Code with a Local Model: Does It Actually Work? | [21-claude-code-local](21-claude-code-local/) |
+| 22 | Claude Code on a Mac mini vs DGX Spark: Same Local Model, 10 Real Tasks | [22-claude-code-mac-mini](22-claude-code-mac-mini/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.
