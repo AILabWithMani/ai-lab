@@ -1,0 +1,32 @@
+FFF.                                                                     [100%]
+=================================== FAILURES ===================================
+__________________________________ test_half ___________________________________
+
+    def test_half():
+>       c = cart("coffee", "bread"); c.apply_code(" half ")
+                                     ^^^^^^^^^^^^
+E       AttributeError: 'Cart' object has no attribute 'apply_code'
+
+hidden_t07_codes.py:10: AttributeError
+_______________________ test_second_code_replaces_first ________________________
+
+    def test_second_code_replaces_first():
+>       c = cart("milk"); c.apply_code("SAVE10"); c.apply_code("welcome5")
+                          ^^^^^^^^^^^^
+E       AttributeError: 'Cart' object has no attribute 'apply_code'
+
+hidden_t07_codes.py:14: AttributeError
+______________________________ test_unknown_code _______________________________
+
+    def test_unknown_code():
+        with pytest.raises(ValueError):
+>           cart("milk").apply_code("FREE")
+            ^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: 'Cart' object has no attribute 'apply_code'
+
+hidden_t07_codes.py:19: AttributeError
+=========================== short test summary info ============================
+FAILED hidden_t07_codes.py::test_half - AttributeError: 'Cart' object has no ...
+FAILED hidden_t07_codes.py::test_second_code_replaces_first - AttributeError:...
+FAILED hidden_t07_codes.py::test_unknown_code - AttributeError: 'Cart' object...
+3 failed, 1 passed in 0.01s
