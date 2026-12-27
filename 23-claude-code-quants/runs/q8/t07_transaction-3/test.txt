@@ -1,0 +1,132 @@
+.F..F.F                                                                  [100%]
+=================================== FAILURES ===================================
+__________________ test_rollback_leaves_everything_as_before ___________________
+
+    def test_rollback_leaves_everything_as_before():
+        db = seeded()
+        s = db.storage
+        assert len(db.search(Q.n >= 1)) == 2            # cached before
+        before, w0 = state(db), s.writes
+        err = RuntimeError('boom')
+        with pytest.raises(RuntimeError) as info:
+            with db.transaction():
+                db.insert({'name': 'Max', 'n': 3})
+                db.update(increment('n'))               # in-place change of every doc
+                db.update({'name': 'TOM'}, doc_ids=[1])
+                db.remove(doc_ids=[2])
+                db.table('log').truncate()
+                db.table('fresh').insert({'x': 1})
+                db.drop_table('log')
+                assert len(db.search(Q.n >= 1)) == 2    # cached inside
+                raise err
+        assert info.value is err
+>       assert s.writes == w0
+E       assert 3 == 2
+E        +  where 3 = <hidden_t07_transaction.Counting object at 0xe16d27be1760>.writes
+
+hidden_t07_transaction.py:77: AssertionError
+____________________ test_transaction_belongs_to_its_thread ____________________
+
+    def test_transaction_belongs_to_its_thread():
+        db = seeded()
+        errors = []
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Max', 'n': 3})
+                    assert db.count(Q.name == 'Max') == 1
+                    assert len(db.search(Q.n >= 1)) == 3
+                    inside.set()
+                    finish.wait(10)
+                    assert db.count(Q.name == 'Max') == 1
+            except BaseException as e:                       # noqa
+                errors.append(e)
+    
+        assert len(db.search(Q.n >= 1)) == 2
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        # other threads don't see uncommitted writes, and reading doesn't block
+>       assert in_thread(lambda: db.count(Q.name == 'Max')) == 0
+E       assert 1 == 0
+E        +  where 1 = in_thread(<function test_transaction_belongs_to_its_thread.<locals>.<lambda> at 0xe16d27c1ee80>)
+
+hidden_t07_transaction.py:155: AssertionError
+_______________________ test_project_suite_still_passes ________________________
+
+    def test_project_suite_still_passes():
+        p = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'],
+                           capture_output=True, text=True)
+>       assert p.returncode == 0, p.stdout[-3000:]
+E       AssertionError: cond.wait_for(lambda : self._state != 0, timeout):
+E                     #timed out.  Break the barrier
+E                     self._break()
+E                     raise BrokenBarrierError
+E                 if self._state < 0:
+E         >           raise BrokenBarrierError
+E         E           threading.BrokenBarrierError
+E         
+E         /home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/threading.py:765: BrokenBarrierError
+E         ___ TestThreads.test_transactions_in_different_threads_are_independent[json] ___
+E         
+E         self = <tests.test_transactions.TestThreads object at 0xe843334c1610>
+E         db = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=3, all_tables_documents_count=['_default=3']>
+E         
+E             def test_transactions_in_different_threads_are_independent(self, db):
+E                 errors = []
+E                 barrier = threading.Barrier(3)
+E             
+E                 def worker(name):
+E                     try:
+E                         with db.transaction():
+E                             db.table(name).insert({'thread': name})
+E                             barrier.wait(timeout=5)
+E                     except BaseException as e:  # pragma: no cover
+E                         errors.append(e)
+E             
+E                 threads = [
+E                     threading.Thread(target=worker, args=(f't{i}',), daemon=True)
+E                     for i in range(2)
+E                 ]
+E                 for thread in threads:
+E                     thread.start()
+E         >       barrier.wait(timeout=5)
+E         
+E         tests/test_transactions.py:361: 
+E         _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+E         /home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/threading.py:725: in wait
+E             self._wait(timeout)
+E         _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+E         
+E         self = <threading.Barrier at 0xe84333242540: broken>, timeout = 5
+E         
+E             def _wait(self, timeout):
+E                 if not self._cond.wait_for(lambda : self._state != 0, timeout):
+E                     #timed out.  Break the barrier
+E                     self._break()
+E                     raise BrokenBarrierError
+E                 if self._state < 0:
+E         >           raise BrokenBarrierError
+E         E           threading.BrokenBarrierError
+E         
+E         /home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/threading.py:765: BrokenBarrierError
+E         =========================== short test summary info ============================
+E         FAILED tests/test_transactions.py::TestRollback::test_nothing_written_on_rollback
+E         FAILED tests/test_transactions.py::TestRollback::test_same_document_ids_after_rollback[memory]
+E         FAILED tests/test_transactions.py::TestRollback::test_same_document_ids_after_rollback[json]
+E         FAILED tests/test_transactions.py::TestRollback::test_search_results_restored_after_rollback[memory]
+E         FAILED tests/test_transactions.py::TestRollback::test_search_results_restored_after_rollback[json]
+E         FAILED tests/test_transactions.py::TestThreads::test_other_thread_writes_wait_for_commit
+E         FAILED tests/test_transactions.py::TestThreads::test_transactions_in_different_threads_are_independent[memory]
+E         FAILED tests/test_transactions.py::TestThreads::test_transactions_in_different_threads_are_independent[json]
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '...ED tests/test_transactions.py::TestThreads::test_transactions_in_different_threads_are_independent[json]\n", stderr='').returncode
+
+hidden_t07_transaction.py:205: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t07_transaction.py::test_rollback_leaves_everything_as_before
+FAILED hidden_t07_transaction.py::test_transaction_belongs_to_its_thread - as...
+FAILED hidden_t07_transaction.py::test_project_suite_still_passes - Assertion...

@@ -1,0 +1,19 @@
+{
+ "steps": 13,
+ "calls": {
+  "Bash": 6,
+  "Read": 4,
+  "Write": 2,
+  "Edit": 1
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 82, in <module>\nAssertionError: (2, '', 'error: invalid JSON in database file: Expecting value: line 1 column 1 (char 0)')"
+  }
+ ]
+}

@@ -1,0 +1,107 @@
+FF...F                                                                   [100%]
+=================================== FAILURES ===================================
+_______________ test_many_single_inserts_are_fast[MemoryStorage] _______________
+
+storage = <class 'tinydb.storages.MemoryStorage'>
+
+    @pytest.mark.parametrize('storage', [MemoryStorage, CachingMiddleware(MemoryStorage)])
+    def test_many_single_inserts_are_fast(storage):
+        db = TinyDB(storage=storage)
+>       timed_inserts(db)
+
+hidden_t06_perf.py:28: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=9874, all_tables_documents_count=['_default=9874']>
+
+    def timed_inserts(db):
+        t0 = time.perf_counter()
+        for i in range(N):
+            db.insert({'i': i, 'name': f'user{i}'})
+            if time.perf_counter() - t0 > LIMIT_S:
+>               pytest.fail(f'only {i + 1} of {N} inserts within {LIMIT_S} s')
+E               Failed: only 9874 of 30000 inserts within 3.0 s
+
+hidden_t06_perf.py:21: Failed
+_________________ test_many_single_inserts_are_fast[storage1] __________________
+
+storage = <tinydb.middlewares.CachingMiddleware object at 0xebd91eb95940>
+
+    @pytest.mark.parametrize('storage', [MemoryStorage, CachingMiddleware(MemoryStorage)])
+    def test_many_single_inserts_are_fast(storage):
+        db = TinyDB(storage=storage)
+>       timed_inserts(db)
+
+hidden_t06_perf.py:28: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=9991, all_tables_documents_count=['_default=9991']>
+
+    def timed_inserts(db):
+        t0 = time.perf_counter()
+        for i in range(N):
+            db.insert({'i': i, 'name': f'user{i}'})
+            if time.perf_counter() - t0 > LIMIT_S:
+>               pytest.fail(f'only {i + 1} of {N} inserts within {LIMIT_S} s')
+E               Failed: only 9991 of 30000 inserts within 3.0 s
+
+hidden_t06_perf.py:21: Failed
+_______________________ test_project_suite_still_passes ________________________
+
+    def test_project_suite_still_passes():
+        p = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'],
+                           capture_output=True, text=True)
+>       assert p.returncode == 0, p.stdout[-3000:]
+E       AssertionError: ........................................................................ [ 27%]
+E         ..........F............................................................. [ 55%]
+E         ........................................................................ [ 82%]
+E         .............................................                            [100%]
+E         =================================== FAILURES ===================================
+E         ________________________________ test_read_once ________________________________
+E         
+E             def test_read_once():
+E                 count = 0
+E             
+E                 # noinspection PyAbstractClass
+E                 class MyStorage(Storage):
+E                     def __init__(self):
+E                         self.memory = None
+E             
+E                     def read(self):
+E                         nonlocal count
+E                         count += 1
+E             
+E                         return self.memory
+E             
+E                     def write(self, data):
+E                         self.memory = data
+E             
+E                 with TinyDB(storage=MyStorage) as db:
+E                     assert count == 0
+E             
+E                     db.table(db.default_table_name)
+E             
+E                     assert count == 0
+E             
+E                     db.all()
+E             
+E                     assert count == 1
+E             
+E                     db.insert({'foo': 'bar'})
+E             
+E         >           assert count == 3  # One for getting the next ID, one for the insert
+E                     ^^^^^^^^^^^^^^^^^
+E         E           assert 4 == 3
+E         
+E         tests/test_storages.py:188: AssertionError
+E         =========================== short test summary info ============================
+E         FAILED tests/test_storages.py::test_read_once - assert 4 == 3
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '...summary info ============================\nFAILED tests/test_storages.py::test_read_once - assert 4 == 3\n", stderr='').returncode
+
+hidden_t06_perf.py:83: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t06_perf.py::test_many_single_inserts_are_fast[MemoryStorage]
+FAILED hidden_t06_perf.py::test_many_single_inserts_are_fast[storage1] - Fail...
+FAILED hidden_t06_perf.py::test_project_suite_still_passes - AssertionError: ...

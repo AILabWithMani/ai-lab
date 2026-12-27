@@ -1,0 +1,69 @@
+diff --git a/tests/test_basic.py b/tests/test_basic.py
+index 896a423..06e4150 100644
+--- a/tests/test_basic.py
++++ b/tests/test_basic.py
+@@ -1,4 +1,5 @@
+ from tinyshop.cart import Cart
++from tinyshop.cli import main
+ from tinyshop.prices import discount
+ 
+ 
+@@ -12,3 +13,25 @@ def test_discount_rounds_to_nearest_cent():
+     # 19.99 with 10% off is 17.991 -> 17.99; 2.25 with 5% off is 2.1375 -> 2.14
+     assert discount(19.99, 0.10) == 17.99
+     assert discount(2.25, 0.05) == 2.14
++
++
++def test_total_default_is_usd(capsys):
++    main(["total", "apple=1", "bread=1"])
++    assert capsys.readouterr().out.strip() == "$2.97"
++
++
++def test_total_eur(capsys):
++    main(["total", "--currency", "EUR", "apple=1", "bread=1"])
++    # 2.97 * 0.92 = 2.7324 -> rounded to cents: 2.73
++    assert capsys.readouterr().out.strip() == "€2.73"
++
++
++def test_total_gbp(capsys):
++    main(["total", "--currency", "GBP", "apple=1", "bread=1"])
++    # 2.97 * 0.79 = 2.3463 -> rounded to cents: 2.35
++    assert capsys.readouterr().out.strip() == "£2.35"
++
++
++def test_total_usd_explicit(capsys):
++    main(["total", "--currency", "USD", "apple=1", "bread=1"])
++    assert capsys.readouterr().out.strip() == "$2.97"
+diff --git a/tinyshop/cli.py b/tinyshop/cli.py
+index ef545d3..af99c95 100644
+--- a/tinyshop/cli.py
++++ b/tinyshop/cli.py
+@@ -3,6 +3,12 @@ import argparse
+ 
+ from .cart import Cart
+ 
++CURRENCIES = {
++    "USD": (1.0, "$"),
++    "EUR": (0.92, "€"),
++    "GBP": (0.79, "£"),
++}
++
+ 
+ def parse_items(pairs):
+     cart = Cart()
+@@ -17,10 +23,14 @@ def main(argv=None):
+     sub = p.add_subparsers(dest="cmd", required=True)
+     t = sub.add_parser("total", help="print the cart total")
+     t.add_argument("items", nargs="+", help="item=qty")
++    t.add_argument("--currency", choices=sorted(CURRENCIES), default="USD",
++                   help="output currency (default: USD)")
+     args = p.parse_args(argv)
+     cart = parse_items(args.items)
+     if args.cmd == "total":
+-        print(f"${cart.total():.2f}")
++        rate, symbol = CURRENCIES[args.currency]
++        amount = round(cart.total() * rate, 2)
++        print(f"{symbol}{amount:.2f}")
+ 
+ 
+ if __name__ == "__main__":

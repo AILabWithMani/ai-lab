@@ -1,0 +1,309 @@
+diff --git a/benchmark_insert.py b/benchmark_insert.py
+new file mode 100644
+index 0000000..7e1dd07
+--- /dev/null
++++ b/benchmark_insert.py
+@@ -0,0 +1,53 @@
++#!/usr/bin/env python3
++"""Benchmark insert performance to verify O(1) behavior."""
++
++import time
++from tinydb import TinyDB
++from tinydb.middlewares import CachingMiddleware
++from tinydb.storages import MemoryStorage
++
++
++def benchmark_inserts(n):
++    """Insert n documents and measure total time."""
++    db = TinyDB(storage=CachingMiddleware(MemoryStorage))
++    table = db.table('test')
++
++    start = time.time()
++    for i in range(n):
++        table.insert({'id': i, 'data': f'record_{i}'})
++    end = time.time()
++
++    total_time = end - start
++    per_insert_ms = (total_time / n) * 1000
++
++    return total_time, per_insert_ms
++
++
++def main():
++    print("TinyDB Insert Performance Benchmark")
++    print("=" * 50)
++
++    # Test with different sizes
++    test_sizes = [1000, 8000, 30000]
++
++    for n in test_sizes:
++        total_time, per_insert_ms = benchmark_inserts(n)
++        print(f"\n{n:,} inserts:")
++        print(f"  Total time: {total_time:.2f}s")
++        print(f"  Per insert: {per_insert_ms:.3f}ms")
++
++    # Compare scaling
++    print("\n" + "=" * 50)
++    print("Scaling analysis (should be roughly constant per-insert):")
++
++    _, small_per_insert = benchmark_inserts(1000)
++    _, large_per_insert = benchmark_inserts(30000)
++
++    ratio = large_per_insert / small_per_insert if small_per_insert > 0 else float('inf')
++    print(f"  Per-insert time ratio (30k vs 1k): {ratio:.2f}x")
++    print(f"  Expected for O(1): ~1.0x")
++    print(f"  Expected for O(n): ~{30000/1000:.0f}x")
++
++
++if __name__ == '__main__':
++    main()
+\ No newline at end of file
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..c724dba 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -169,6 +169,11 @@ class TinyDB(TableBase):
+         # to the storage thereby returning to the initial state with no tables.
+         self.storage.write({})
+ 
++        # Invalidate the in-memory cache of all existing table instances
++        for table in self._tables.values():
++            table._table_cache = None
++            table._table_cache_str_keys = None
++
+         # After that we need to remember to empty the ``_tables`` dict, so we'll
+         # create new table instances when a table is accessed again.
+         self._tables.clear()
+@@ -181,8 +186,12 @@ class TinyDB(TableBase):
+         """
+ 
+         # If the table is currently opened, we need to forget the table class
+-        # instance
++        # instance and invalidate its cache
+         if name in self._tables:
++            table = self._tables[name]
++            # Invalidate the table's in-memory cache before dropping it
++            table._table_cache = None
++            table._table_cache_str_keys = None
+             del self._tables[name]
+ 
+         data = self.storage.read()
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..0a2b213 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -33,6 +33,36 @@ class Document(dict):
+         self.doc_id = doc_id
+ 
+ 
++class _TrackingDict(dict):
++    """
++    A dict subclass that records which keys were mutated.
++
++    Used as the in-memory table cache so that write operations can sync only
++    the changed entries to the string-keyed storage cache, keeping inserts O(1)
++    instead of rebuilding both caches from scratch on every write.
++    """
++
++    def __init__(self, *args, **kwargs):
++        super().__init__(*args, **kwargs)
++        self.dirty_keys: set = set()
++
++    def __setitem__(self, key, value):
++        self.dirty_keys.add(key)
++        super().__setitem__(key, value)
++
++    def __delitem__(self, key):
++        self.dirty_keys.add(key)
++        super().__delitem__(key)
++
++    def pop(self, key, *default):
++        self.dirty_keys.add(key)
++        return super().pop(key, *default)
++
++    def clear(self):
++        self.dirty_keys.update(self.keys())
++        super().clear()
++
++
+ class Table:
+     """
+     Represents a single TinyDB table.
+@@ -109,6 +139,18 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # In-memory cache of the table data with document_id_class keys.
++        # Lazily loaded on first access; avoids O(n) key conversion on every
++        # write operation. Invalidated when external changes occur (e.g.
++        # drop_table via TinyDB).
++        self._table_cache: Optional[dict[int, Mapping]] = None
++
++        # In-memory cache of the table data with string keys (for storage).
++        # Maintained incrementally alongside _table_cache to avoid O(n) key
++        # conversion on every write. Invalidated together with _table_cache.
++        self._table_cache_str_keys: Optional[dict[str, Mapping]] = None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -767,7 +809,8 @@ class Table:
+         Count the total number of documents in this table.
+         """
+ 
+-        return len(self._read_table())
++        # Use the in-memory cache to avoid O(n) key conversion on every call
++        return len(self._get_table_cache())
+ 
+     def __iter__(self) -> Iterator[Document]:
+         """
+@@ -796,8 +839,9 @@ class Table:
+         # Determine the next document ID by finding out the max ID value
+         # of the current table documents
+ 
+-        # Read the table documents
+-        table = self._read_table()
++        # Use the in-memory cache (with document_id_class keys already converted)
++        # to avoid O(n) key conversion on every call
++        table = self._get_table_cache()
+ 
+         # If the table is empty, set the initial ID
+         if not table:
+@@ -807,7 +851,7 @@ class Table:
+             return next_id
+ 
+         # Determine the next ID based on the maximum ID that's currently in use
+-        max_id = max(self.document_id_class(i) for i in table.keys())
++        max_id = max(table.keys())
+         next_id = max_id + 1
+ 
+         # The next ID we will return AFTER this call needs to be larger than
+@@ -841,6 +885,49 @@ class Table:
+ 
+         return table
+ 
++    def _get_table_cache(self) -> dict[int, Mapping]:
++        """
++        Return the in-memory cache of this table's data.
++
++        The cache maps ``document_id_class`` keys to their documents and is
++        lazily loaded from the underlying storage on first access. Keeping it
++        around avoids re-reading the storage and converting *all* document IDs
++        on every single write operation, which would make inserting a document
++        an O(n) operation (n = number of existing documents).
++
++        The cache is invalidated whenever the table contents may have changed
++        through another code path (e.g. ``TinyDB.drop_table``).
++        """
++
++        if self._table_cache is None:
++            # Read the raw (string-keyed) table data from the storage and
++            # convert the document IDs to the document ID class once.
++            tables = self._storage.read()
++
++            if tables is None:
++                # The database is empty
++                raw_table = {}
++            else:
++                try:
++                    raw_table = tables[self.name]
++                except KeyError:
++                    # The table does not exist yet, so it is empty
++                    raw_table = {}
++
++            self._table_cache = _TrackingDict(
++                (self.document_id_class(doc_id), doc)
++                for doc_id, doc in raw_table.items()
++            )
++
++            # Build the string-keyed cache alongside the int-keyed cache.
++            # Both are maintained incrementally as documents are added or removed.
++            self._table_cache_str_keys = {
++                str(doc_id): doc
++                for doc_id, doc in raw_table.items()
++            }
++
++        return self._table_cache
++
+     def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+         """
+         Perform a table update operation.
+@@ -853,6 +940,11 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The table data is kept in an in-memory cache (see
++        :meth:`_get_table_cache`) so that repeated updates don't have to
++        re-read the storage and convert all document IDs back and forth on
++        every operation, making inserts O(1) instead of O(n).
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -868,36 +960,43 @@ class Table:
+                 # The database is empty
+                 tables = {}
+ 
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
++            # Get the in-memory cache of this table (with document_id_class
++            # keys) and perform the update operation on it. On the first call
++            # this reads from storage and converts the keys once; subsequent
++            # calls reuse the cached dict, so no O(n) conversion happens.
++            table = self._get_table_cache()
+ 
+-            # Perform the table update operation
++            # Reset the change tracker so we only sync entries mutated by this
++            # updater call. The _TrackingDict records added/removed keys as the
++            # updater runs, letting us update the string-keyed cache incrementally.
++            table.dirty_keys.clear()
+             updater(table)
+ 
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
++            # Sync the string-keyed cache with only the changed entries.
++            # For each dirty key: if it's still in the int-keyed cache, add/update
++            # it in the str-keys cache; otherwise remove it from the str-keys cache.
++            for doc_id in table.dirty_keys:
++                str_key = str(doc_id)
++                if doc_id in table:
++                    self._table_cache_str_keys[str_key] = table[doc_id]
++                else:
++                    self._table_cache_str_keys.pop(str_key, None)
++
++            # Write the string-keyed cache directly to storage instead of doing
++            # an O(n) dict comprehension on every write. The string-keyed cache
++            # is built once on first access and maintained incrementally as
++            # documents are added or removed, making writes O(1).
++            tables[self.name] = self._table_cache_str_keys
+ 
+             # Write the newly updated data back to the storage
+             self._storage.write(tables)
+         except BaseException:
+             self._next_id = None
++            # Invalidate the in-memory cache so a partially-applied updater
++            # mutation (e.g. from a failed insert_multiple batch) is discarded
++            # and the next access re-reads the unchanged storage state.
++            self._table_cache = None
++            self._table_cache_str_keys = None
+             raise
+ 
+         # Clear the query cache, as the table contents have changed

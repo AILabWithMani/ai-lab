@@ -1,0 +1,193 @@
+diff --git a/tinydb/__init__.py b/tinydb/__init__.py
+index 4a8941d..5bf5bab 100644
+--- a/tinydb/__init__.py
++++ b/tinydb/__init__.py
+@@ -26,8 +26,8 @@ Usage example:
+ """
+ 
+ from .queries import Query, where
+-from .storages import Storage, JSONStorage
++from .storages import Storage, JSONStorage, GzipJSONStorage
+ from .database import TinyDB
+ from .version import __version__
+ 
+-__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'Query', 'where')
++__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'GzipJSONStorage', 'Query', 'where')
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..c155ad5 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,9 +2,10 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import os
+ from collections.abc import Iterator
+ 
+-from . import JSONStorage
++from . import JSONStorage, GzipJSONStorage
+ from .storages import Storage
+ from .table import Table, Document
+ from .utils import with_typehint
+@@ -32,7 +33,8 @@ class TinyDB(TableBase):
+     When creating a new instance, all arguments and keyword arguments (except
+     for ``storage``) will be passed to the storage class that is provided. If
+     no storage class is specified, :class:`~tinydb.storages.JSONStorage` will be
+-    used.
++    used, or :class:`~tinydb.storages.GzipJSONStorage` if the given path ends in
++    ``.gz``. An explicitly passed ``storage`` always takes precedence.
+ 
+     .. admonition:: Customization
+ 
+@@ -84,12 +86,28 @@ class TinyDB(TableBase):
+     #: .. versionadded:: 4.0
+     default_storage_class = JSONStorage
+ 
++    #: The class that will be used for paths ending in ``.gz`` when no storage
++    #: class is passed explicitly
++    #:
++    #: .. versionadded:: 4.8
++    gzip_storage_class = GzipJSONStorage
++
+     def __init__(self, *args, **kwargs) -> None:
+         """
+         Create a new instance of TinyDB.
+         """
+ 
+-        storage = kwargs.pop('storage', self.default_storage_class)
++        storage = kwargs.pop('storage', None)
++
++        if storage is None:
++            # No explicit storage given: use the gzip storage for paths ending
++            # in '.gz' and the default storage class otherwise. An explicitly
++            # passed ``storage`` always wins over this autodetection.
++            path = args[0] if args else kwargs.get('path')
++            if isinstance(path, (str, os.PathLike)) and str(path).endswith('.gz'):
++                storage = self.gzip_storage_class
++            else:
++                storage = self.default_storage_class
+ 
+         # Prepare the storage
+         self._storage: Storage = storage(*args, **kwargs)
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..c56e9c8 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -3,6 +3,7 @@ Contains the :class:`base class <tinydb.storages.Storage>` for storages and
+ implementations.
+ """
+ 
++import gzip
+ import io
+ import json
+ import os
+@@ -10,7 +11,7 @@ import warnings
+ from abc import ABC, abstractmethod
+ from typing import Any, Optional
+ 
+-__all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
++__all__ = ('Storage', 'JSONStorage', 'GzipJSONStorage', 'MemoryStorage')
+ 
+ 
+ def touch(path: str, create_dirs: bool):
+@@ -161,6 +162,100 @@ class JSONStorage(Storage):
+         self._handle.truncate()
+ 
+ 
++class GzipJSONStorage(JSONStorage):
++    """
++    Store the data in a gzip-compressed JSON file.
++
++    The stored file is a regular gzip stream, so it can be read using
++    :func:`gzip.open` together with :func:`json.load`::
++
++        with gzip.open('db.json.gz') as handle:
++            data = json.load(handle)
++
++    This storage is used automatically by :class:`~tinydb.TinyDB` when the
++    given path ends in ``.gz``.
++    """
++
++    def __init__(self, path: str, create_dirs=False, encoding=None, access_mode='r+', **kwargs):
++        """
++        Create a new instance.
++
++        Also creates the storage file, if it doesn't exist and the access mode
++        is appropriate for writing.
++
++        **Note:** Using an access mode other than `r` or `r+` will probably
++        lead to data loss or data corruption!
++
++        **Note:** **Never** pass untrusted or user-controlled code as ``kwargs``
++        members like ``cls`` or ``default`` will be called on every write
++        operation.
++
++        :param path: Where to store the gzipped JSON data.
++        :param access_mode: mode in which the file is opened (r, r+)
++        :type access_mode: str
++        """
++
++        super().__init__(path, create_dirs=create_dirs, encoding=encoding,
++                         access_mode=access_mode, **kwargs)
++
++        # ``JSONStorage`` opened a text mode handle; gzip needs binary mode
++        self._handle.close()
++
++        if self._mode == 'r':
++            binary_mode = 'rb'
++        elif self._mode in ('r+', 'rb+'):
++            binary_mode = 'rb+'
++        else:
++            raise ValueError('Unsupported access mode: {!r}'.format(self._mode))
++
++        # Open the file in binary mode and wrap it in a gzip stream. Writing to
++        # a read-only handle raises ``io.UnsupportedOperation`` which is
++        # translated into an ``IOError`` by ``write()``.
++        self._handle = gzip.GzipFile(filename='', mode=binary_mode, fileobj=open(path, binary_mode))
++
++    def close(self) -> None:
++        self._handle.close()
++
++    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++        # Get the file size by moving the cursor to the file end and reading
++        # its location. For a gzip stream this returns the *uncompressed*
++        # size, which is what we need to detect an empty database.
++        self._handle.seek(0, os.SEEK_END)
++        size = self._handle.tell()
++
++        if not size:
++            # File is empty, so we return ``None`` so TinyDB can properly
++            # initialize the database
++            return None
++        else:
++            # Return the cursor to the beginning of the file
++            self._handle.seek(0)
++
++            # Load the JSON contents of the file
++            return json.load(self._handle)
++
++    def write(self, data: dict[str, dict[str, Any]]):
++        # Move the cursor to the beginning of the file just in case
++        self._handle.seek(0)
++
++        # Serialize the database state using the user-provided arguments
++        serialized = json.dumps(data, **self.kwargs).encode('utf-8')
++
++        # Write the serialized data to the file
++        try:
++            self._handle.write(serialized)
++        except io.UnsupportedOperation:
++            raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
++
++        # Ensure the file has been written
++        self._handle.flush()
++        os.fsync(self._handle.fileno())
++
++        # Remove data that is behind the new cursor in case the file has
++        # gotten shorter
++        self._handle.truncate()
++
++
+ class MemoryStorage(Storage):
+     """
+     Store the data as JSON in memory.

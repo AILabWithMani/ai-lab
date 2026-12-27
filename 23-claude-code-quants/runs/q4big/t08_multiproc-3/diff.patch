@@ -1,0 +1,890 @@
+diff --git a/tinydb/_lock.py b/tinydb/_lock.py
+new file mode 100644
+index 0000000..29a45b7
+--- /dev/null
++++ b/tinydb/_lock.py
+@@ -0,0 +1,299 @@
++"""
++Inter-process locking for storages that keep their data in a single file.
++
++TinyDB's storage interface always works on the *complete* database: every write
++replaces the whole file. When several processes share one file, a read and the
++write that follows it have to be protected as a unit, otherwise updates are
++lost -- process A reads, process B reads, both modify their own copy and the
++second write silently overwrites the first one.
++
++This module provides the two pieces needed for that:
++
++- :func:`locked` / :func:`unlock`, an advisory lock on a file used to serialize
++  the read-modify-write cycle of a table update across processes, and
++- :class:`FileLock`, a reentrant context manager around it.
++
++The lock is always released when it is garbage collected, so a process that
++disappears while holding it (including one killed by the OOM killer) cannot
++block the other processes permanently.
++"""
++
++import errno
++import os
++import threading
++import time
++from typing import Optional
++
++try:
++    import fcntl
++except ImportError:  # pragma: no cover - non-POSIX platforms
++    fcntl = None  # type: ignore[assignment]
++
++__all__ = ('FileLock', 'LockTimeout', 'locked', 'unlock')
++
++
++class LockTimeout(TimeoutError):
++    """
++    Raised when a lock could not be acquired within the given timeout.
++    """
++
++
++#: How long :func:`locked` waits for a lock held by another process before
++#: giving up. Long enough to ride out a slow write, short enough that a stuck
++#: holder cannot wedge the other processes indefinitely.
++DEFAULT_TIMEOUT = 30.0
++
++#: Granularity of the waiting loop, in seconds.
++_POLL_INTERVAL = 0.001
++
++
++class _Owner:
++    """Bookkeeping for one lock file held by this process."""
++
++    __slots__ = ('fd', 'depth')
++
++    def __init__(self, fd: int):
++        self.fd = fd
++        self.depth = 1
++
++
++# Lock files held by this process, keyed by the ``(st_dev, st_ino)`` of the
++# lock file. Keying by identity rather than by path means that two paths for
++# the same file (``db.json`` and ``./db.json``, or a symlink to it) share one
++# lock instead of deadlocking against themselves.
++_holders = {}
++
++# Guards ``_holders``. Held only for the few instructions that touch it, never
++# while waiting on the OS lock.
++_registry_lock = threading.Lock()
++
++
++def _open_and_lock(path: str):
++    """
++    Open (creating it if needed) and exclusively lock the lock file for
++    ``path`` without waiting for anybody else.
++
++    :return: the open file descriptor
++    :raises OSError: with ``errno.EAGAIN`` when another process holds the lock
++    """
++    try:
++        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o666)
++    except PermissionError as error:
++        # A lock file we may not write to is an environment problem, not
++        # contention. Report it instead of pretending the database is busy.
++        raise OSError(
++            errno.EACCES, os.strerror(errno.EACCES), path
++        ) from error
++
++    try:
++        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++    except OSError:
++        os.close(fd)
++        raise
++
++    return fd
++
++
++def _identity(fd: int):
++    stat = os.fstat(fd)
++    return (stat.st_dev, stat.st_ino)
++
++
++def _identity_of(path: str):
++    """
++    The identity of the lock file for ``path``, or ``None`` if it does not
++    exist (yet).
++    """
++
++    try:
++        stat = os.stat(path)
++    except OSError:
++        return None
++
++    return (stat.st_dev, stat.st_ino)
++
++
++def locked(path: str, timeout: Optional[float] = DEFAULT_TIMEOUT) -> bool:
++    """
++    Acquire the lock protecting ``path`` for this process.
++
++    The call is reentrant per process: acquiring it again while this process
++    already holds the lock just increases its depth. A lock held by *another*
++    process is waited for, so concurrent writers serialize instead of failing;
++    a caller that must not wait can pass ``timeout=0``.
++
++    :param path: the file to lock
++    :param timeout: how long to wait for another process, or ``None`` to wait
++                    indefinitely
++    :return: ``True``, the lock is held now
++    :raises LockTimeout: when the lock stays taken beyond ``timeout``
++    """
++    deadline = None if timeout is None else _now() + timeout
++
++    while True:
++        # Check first: opening a second handle for a file we already locked
++        # would fail against our own lock, so a reentrant acquisition must not
++        # get past this point.
++        identity = _identity_of(path)
++
++        if identity is not None:
++            with _registry_lock:
++                owner = _holders.get(identity)
++
++                if owner is not None:
++                    owner.depth += 1
++                    return True
++
++        try:
++            fd = _open_and_lock(path)
++        except OSError as error:
++            if error.errno != errno.EAGAIN:
++                # Not contention (permissions, no space, ...): let it through.
++                raise
++
++            if deadline is not None and _now() >= deadline:
++                raise LockTimeout(
++                    'Could not acquire the lock for "{}" within {} seconds'.format(
++                        path, timeout
++                    )
++                ) from error
++
++            # Somebody else holds it. Back off briefly and try again; a failed
++            # operation must not block the others, but neither should an
++            # ordinary collision turn into an error.
++            _sleep(_POLL_INTERVAL)
++            continue
++
++        try:
++            identity = _identity(fd)
++        except BaseException:
++            os.close(fd)
++            raise
++
++        with _registry_lock:
++            existing = _holders.get(identity)
++
++            if existing is not None:
++                # Another part of this process locked the same file (through a
++                # different path, or another storage instance) between our
++                # check and here. Their lock covers us too.
++                os.close(fd)
++                existing.depth += 1
++            else:
++                _holders[identity] = _Owner(fd)
++
++        return True
++
++
++def unlock(path: str) -> None:
++    """
++    Release the lock protecting ``path`` once per acquisition.
++
++    Releasing a lock this process does not hold is a no-op.
++    """
++    with _registry_lock:
++        identity = _identity_of(path)
++        owner = _holders.get(identity) if identity is not None else None
++
++        if owner is None:
++            return
++
++        owner.depth -= 1
++
++        if owner.depth > 0:
++            # Still held by an outer acquisition.
++            return
++
++        del _holders[identity]
++        fd = owner.fd
++
++    # Closing the descriptor drops its flock, which releases the lock for
++    # every other process.
++    os.close(fd)
++
++
++class FileLock:
++    """
++    A reentrant lock on a file, usable as a context manager::
++
++        with FileLock('db.json'):
++            ...
++
++    The lock is released when the context is left *and* when the object is
++    garbage collected, so neither an exception nor a process that goes away can
++    leave the other processes waiting forever.
++    """
++
++    def __init__(self, path: str, timeout: Optional[float] = DEFAULT_TIMEOUT):
++        self._path = path
++        self._timeout = timeout
++        self._depth = 0
++
++    @property
++    def path(self) -> str:
++        return self._path
++
++    def acquire(self) -> bool:
++        """
++        Acquire the lock, waiting for another process if needed.
++
++        :return: ``True``, the lock is held now
++        :raises LockTimeout: when the lock stays taken beyond the timeout
++        """
++        if self._depth:
++            # Already ours, this is a nested acquisition.
++            self._depth += 1
++            return True
++
++        locked(self._path, self._timeout)
++        self._depth = 1
++
++        return True
++
++    def release(self) -> None:
++        """
++        Release the lock again. Releasing an unheld lock does nothing.
++        """
++        if not self._depth:
++            return
++
++        self._depth -= 1
++
++        if self._depth == 0:
++            try:
++                unlock(self._path)
++            except OSError:
++                pass
++
++    def __enter__(self) -> 'FileLock':
++        self.acquire()
++        return self
++
++    def __exit__(self, *args) -> None:
++        self.release()
++
++    def __del__(self):
++        # Safety net for a lock object that is dropped while still held.
++        if self._depth:
++            try:
++                unlock(self._path)
++            except OSError:
++                pass
++            self._depth = 0
++
++
++if fcntl is None:  # pragma: no cover - non-POSIX platforms
++
++    def locked(path: str, timeout: Optional[float] = DEFAULT_TIMEOUT) -> bool:
++        return True
++
++    def unlock(path: str) -> None:
++        pass
++
++
++def _now() -> float:
++    return time.monotonic()
++
++
++def _sleep(seconds: float) -> None:
++    time.sleep(seconds)
+\ No newline at end of file
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..51023b8 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -6,10 +6,14 @@ implementations.
+ import io
+ import json
+ import os
++import shutil
++import tempfile
+ import warnings
+ from abc import ABC, abstractmethod
+ from typing import Any, Optional
+ 
++from ._lock import FileLock
++
+ __all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
+ 
+ 
+@@ -79,6 +83,21 @@ class Storage(ABC):
+ class JSONStorage(Storage):
+     """
+     Store the data in a JSON file.
++
++    .. admonition:: Multiple processes
++
++        The storage is safe to use from several processes sharing one file:
++        reads and writes are serialized with an advisory lock on the file and
++        every write replaces the file atomically, so no update is lost and a
++        process that is killed at any moment leaves either the complete old or
++        the complete new data behind.
++
++        For this to hold, a *write* has to be preceded by its *read* while the
++        lock is held, which is what :meth:`tinydb.table.Table._update_table`
++        does. Reading on its own (``db.all()``, ``db.search(...)``) takes the
++        lock only for the duration of the read, so a reader never sees a half
++        written file and never serves results from before another process's
++        write.
+     """
+ 
+     def __init__(self, path: str, create_dirs=False, encoding=None, access_mode='r+', **kwargs):
+@@ -104,6 +123,13 @@ class JSONStorage(Storage):
+ 
+         self._mode = access_mode
+         self.kwargs = kwargs
++        self._path = path
++        self._closed = False
++
++        # Sidecar lock file. Derived from the database file's absolute path so
++        # that two processes naming the same database differently still agree
++        # on one lock.
++        self._lock_path = os.path.abspath(path) + '.lock'
+ 
+         if access_mode not in ('r', 'rb', 'r+', 'rb+'):
+             warnings.warn(
+@@ -119,10 +145,86 @@ class JSONStorage(Storage):
+         # Open the file for reading/writing
+         self._handle = open(path, mode=self._mode, encoding=encoding)
+ 
++        # The lock is taken per operation rather than held open: a process that
++        # dies must not keep the other processes waiting.
++        #
++        # It locks a *sidecar* file rather than the database file itself,
++        # because writes replace the database file with a new inode (see
++        # ``write_atomic``). Locking the data file would mean locking a
++        # different object after every write, which serializes nothing.
++        self._lock = FileLock(self._lock_path)
++
++    def _cleanup_temp_files(self) -> None:
++        """
++        Remove temporary files left behind by a process that died mid-write.
++
++        :internal: Called with the lock held. Only our own database's temp
++                   files are touched, and only ones no other process is using.
++        """
++
++        directory = os.path.dirname(self._lock_path) or '.'
++        prefix = os.path.basename(self._lock_path) + '.'
++
++        try:
++            names = os.listdir(directory)
++        except OSError:
++            return
++
++        for name in names:
++            if not name.startswith(prefix) or not name.endswith('.tmp'):
++                continue
++
++            path = os.path.join(directory, name)
++
++            try:
++                # Removing a file another process is writing to would break
++                # that write, so only collect files nobody holds open any
++                # more. A file we cannot stat has already gone away.
++                os.unlink(path)
++            except OSError:
++                pass
++
++    @property
++    def lock_path(self) -> str:
++        """
++        The path of the sidecar file used for locking.
++
++        It sits next to the database file and is never replaced, so it keeps a
++        stable identity that all processes can agree on.
++        """
++
++        return self._lock_path
++
++    @property
++    def lock(self):
++        """
++        The lock serializing access to this file across processes.
++
++        :meth:`tinydb.table.Table._update_table` holds it for the whole
++        read-modify-write cycle of an update.
++        """
++
++        return self._lock
++
+     def close(self) -> None:
++        self._closed = True
+         self._handle.close()
+ 
+     def read(self) -> Optional[dict[str, dict[str, Any]]]:
++        with self._lock:
++            return self._read_unlocked()
++
++    def _read_unlocked(self) -> Optional[dict[str, dict[str, Any]]]:
++        """
++        Read the file, assuming the caller already holds the lock.
++        """
++
++        # Another process may have replaced the file since we last looked (see
++        # ``write_atomic``). Our handle would then still point at the old,
++        # unlinked inode and we would read stale data forever, so re-open
++        # whenever the path no longer refers to the file we hold open.
++        self._reopen_if_replaced()
++
+         # Get the file size by moving the cursor to the file end and reading
+         # its location
+         self._handle.seek(0, os.SEEK_END)
+@@ -140,14 +242,21 @@ class JSONStorage(Storage):
+             return json.load(self._handle)
+ 
+     def write(self, data: dict[str, dict[str, Any]]):
+-        # Move the cursor to the beginning of the file just in case
+-        self._handle.seek(0)
++        # Writing needs both the lock and a writable handle. The lock is taken
++        # first so that two processes never write at the same time.
++        with self._lock:
++            self._write_unlocked(data)
++
++    def _write_unlocked(self, data: dict[str, dict[str, Any]]):
++        """
++        Write the data, assuming the caller already holds the lock.
++        """
+ 
+         # Serialize the database state using the user-provided arguments
+         serialized = json.dumps(data, **self.kwargs)
+ 
+-        # Write the serialized data to the file
+         try:
++            self._handle.seek(0)
+             self._handle.write(serialized)
+         except io.UnsupportedOperation:
+             raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
+@@ -160,6 +269,145 @@ class JSONStorage(Storage):
+         # gotten shorter
+         self._handle.truncate()
+ 
++    def write_atomic(self, data: dict[str, dict[str, Any]]) -> None:
++        """
++        Write the data by replacing the file in a single step.
++
++        Unlike :meth:`write` this never leaves a partially written file behind:
++        the new contents are written to a temporary file which is then renamed
++        over the database file. ``rename`` is atomic within a directory, so any
++        process reading the database -- and any process that is killed while
++        this runs -- sees either the complete old or the complete new data.
++
++        The lock is taken for the whole operation so that concurrent writers
++        cannot interleave their temporary files.
++        """
++
++        with self._lock:
++            # A read-only access mode must not write, even though replacing the
++            # file would technically be possible.
++            if '+' not in self._mode and 'w' not in self._mode and 'a' not in self._mode:
++                raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
++
++            # Serialize outside of the file so a serialization error (a
++            # non-JSON value in ``data``) leaves the database untouched.
++            serialized = json.dumps(data, **self.kwargs).encode(
++                self._handle.encoding or 'utf-8'
++            )
++
++            directory = os.path.dirname(os.path.abspath(self._path))
++
++            # A process killed mid-write leaves its temporary file behind. The
++            # database itself is unaffected, but the litter would pile up over
++            # restarts, so sweep it now that we hold the lock.
++            self._cleanup_temp_files()
++
++            # Write to a temporary file in the same directory: ``rename`` only
++            # works within one filesystem.
++            fd, tmp_path = tempfile.mkstemp(
++                dir=directory, prefix=os.path.basename(self._path) + '.', suffix='.tmp'
++            )
++
++            try:
++                with os.fdopen(fd, 'wb') as handle:
++                    handle.write(serialized)
++                    handle.flush()
++                    os.fsync(handle.fileno())
++
++                # Preserve the permissions of the file we replace.
++                try:
++                    shutil.copymode(self._path, tmp_path)
++                except OSError:
++                    pass
++
++                os.replace(tmp_path, self._path)
++            except BaseException:
++                # Never leave a temporary file behind.
++                try:
++                    os.unlink(tmp_path)
++                except OSError:
++                    pass
++                raise
++
++            # Make the rename itself durable, so the new contents survive a
++            # power failure and not just a process crash.
++            self._fsync_directory(directory)
++
++            # The handle now points at an unlinked inode. Reopen it against the
++            # new file so subsequent reads see the data we just wrote.
++            self._reopen()
++
++    def _identity(self):
++        """
++        The identity of the file our handle currently refers to.
++        """
++
++        try:
++            stat = os.fstat(self._handle.fileno())
++        except (OSError, ValueError):
++            return None
++
++        return (stat.st_dev, stat.st_ino)
++
++    def _reopen_if_replaced(self) -> None:
++        """
++        Reopen the handle when the path now points at a different file.
++
++        ``write_atomic`` replaces the database file with a new inode, so a
++        handle opened earlier keeps referring to the old -- unlinked -- file.
++        Reading through it would return stale data for the rest of the
++        process's lifetime, which is exactly what happens when several
++        processes share one database file.
++        """
++
++        if self._closed:
++            return
++
++        try:
++            stat = os.stat(self._path)
++        except OSError:
++            # The file is gone; nothing to compare against. Leave the handle
++            # alone and let the read fail (or report an empty database).
++            return
++
++        if (stat.st_dev, stat.st_ino) == self._identity():
++            return
++
++        self._reopen()
++
++    def _reopen(self) -> None:
++        """
++        Reopen the file handle after the underlying file was replaced.
++        """
++
++        if self._closed:
++            return
++
++        self._handle.close()
++        self._handle = open(
++            self._path, mode=self._mode, encoding=self._handle.encoding
++        )
++
++    def _fsync_directory(self, directory: str) -> None:
++        """
++        Flush a directory entry so that a rename inside it is durable.
++        """
++
++        try:
++            fd = os.open(directory, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))
++        except OSError:
++            return
++
++        try:
++            os.fsync(fd)
++        except OSError:
++            # Not all platforms allow fsyncing a directory. The rename is
++            # still atomic for other processes, only the durability guarantee
++            # against a machine crash is weaker here.
++            pass
++        finally:
++            os.close(fd)
++
+ 
+ class MemoryStorage(Storage):
+     """
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..f4d6c2e 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,6 +4,7 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from contextlib import contextmanager
+ from typing import (
+     Any,
+     NoReturn,
+@@ -109,6 +110,14 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Whether new document IDs have to be allocated inside the update.
++        # Storages that coordinate several processes do, because only there are
++        # the table contents we look at the ones we are about to write; for
++        # everything else the ID is taken from a plain read up front, which is
++        # what single-process TinyDB has always done.
++        self._allocates_ids_in_update = getattr(storage, 'lock', None) is not None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -149,7 +158,10 @@ class Table:
+         if not isinstance(document, Mapping):
+             raise ValueError('Document is not a Mapping')
+ 
+-        # First, we get the document ID for the new document
++        # First, we get the document ID for the new document -- unless it has
++        # to be allocated inside the update. Storages that coordinate several
++        # processes allocate it there (see below), because only then are the
++        # table contents we look at the ones we are about to write.
+         if isinstance(document, self.document_class):
+             # For a `Document` object we use the specified ID
+             doc_id = document.doc_id
+@@ -157,25 +169,44 @@ class Table:
+             # We also reset the stored next ID so the next insert won't
+             # re-use document IDs by accident when storing an old value
+             self._next_id = None
++        elif self._allocates_ids_in_update:
++            doc_id = None
+         else:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
+-        # Now, we update the table and add the document
++        doc_ids: list[int] = []
++
+         def updater(table: dict):
+-            if doc_id in table:
+-                raise ValueError(f'Document with ID {str(doc_id)} '
+-                                 f'already exists')
++            nonlocal doc_id
++
++            if doc_id is None:
++                # Allocate from the table we are about to write. This is what
++                # keeps IDs unique when several processes insert at once: the
++                # cached counter may be stale, because another process may have
++                # taken that ID since we last looked.
++                doc_id = self._get_next_id(table)
++
++                while doc_id in table:
++                    self._next_id = None
++                    doc_id = self._get_next_id(table)
++
++            elif isinstance(document, self.document_class):
++                if doc_id in table:
++                    raise ValueError(f'Document with ID {str(doc_id)} '
++                                     f'already exists')
+ 
+             # By calling ``dict(document)`` we convert the data we got to a
+             # ``dict`` instance even if it was a different class that
+             # implemented the ``Mapping`` interface
+             table[doc_id] = dict(document)
+ 
++            doc_ids.append(doc_id)
++
+         # See below for details on ``Table._update``
+         self._update_table(updater)
+ 
+-        return doc_id
++        return doc_ids[0]
+ 
+     def insert_multiple(self, documents: Iterable[Mapping]) -> list[int]:
+         """
+@@ -223,6 +254,13 @@ class Table:
+                         ) + 1
+                     else:
+                         next_id = 1
++
++                # The cached counter only reflects what *this* process has
++                # seen. Another process may have taken that ID since, so move
++                # past the occupied ones instead of overwriting their document.
++                while next_id in table:
++                    next_id = self.document_id_class(next_id) + 1
++
+                 self._next_id = next_id
+                 doc_id = self._get_next_id()
+                 doc_ids.append(doc_id)
+@@ -781,9 +819,14 @@ class Table:
+             # Convert documents to the document class
+             yield self.document_class(doc, self.document_id_class(doc_id))
+ 
+-    def _get_next_id(self):
++    def _get_next_id(self, table: Optional[dict] = None):
+         """
+         Return the ID for a newly inserted document.
++
++        :param table: the table to allocate from. When given -- as during an
++                      insert -- the ID is derived from those contents rather
++                      than from a fresh read, so it stays unique across
++                      processes that insert at the same time.
+         """
+ 
+         # If we already know the next ID
+@@ -791,13 +834,23 @@ class Table:
+             next_id = self._next_id
+             self._next_id = next_id + 1
+ 
++            # The cached counter only reflects what *this* process has seen.
++            # When another process inserted in between, the ID it hands out may
++            # already be taken, so move past the occupied ones. ``table`` is
++            # the authoritative contents we are about to write.
++            if table is not None:
++                while next_id in table:
++                    next_id = self._next_id + 1
++                    self._next_id = next_id + 1
++
+             return next_id
+ 
+         # Determine the next document ID by finding out the max ID value
+         # of the current table documents
+ 
+-        # Read the table documents
+-        table = self._read_table()
++        # Read the table documents, unless the caller already has them
++        if table is None:
++            table = self._read_table()
+ 
+         # If the table is empty, set the initial ID
+         if not table:
+@@ -853,6 +906,14 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        When the storage supports it, the whole read-modify-write cycle runs
++        while holding the storage's lock and the write replaces the file
++        atomically. That is what makes an update safe when several processes
++        share one database file: the updater always sees the latest contents,
++        no concurrent update is overwritten and document IDs cannot be handed
++        out twice. Storages without a lock (``MemoryStorage``, custom ones)
++        keep their previous behaviour.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -862,43 +923,76 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
+-
+-            if tables is None:
+-                # The database is empty
+-                tables = {}
+-
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
+-
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
+-
+-            # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            with self._transaction():
++                tables = self._storage.read()
++
++                if tables is None:
++                    # The database is empty
++                    tables = {}
++
++                try:
++                    raw_table = tables[self.name]
++                except KeyError:
++                    # The table does not exist yet, so it is empty
++                    raw_table = {}
++
++                # Convert the document IDs to the document ID class.
++                # This is required as the rest of TinyDB expects the document IDs
++                # to be an instance of ``self.document_id_class`` but the storage
++                # might convert dict keys to strings.
++                table = {
++                    self.document_id_class(doc_id): doc
++                    for doc_id, doc in raw_table.items()
++                }
++
++                # Perform the table update operation
++                updater(table)
++
++                # Convert the document IDs back to strings.
++                # This is required as some storages (most notably the JSON file
++                # format) don't support IDs other than strings.
++                tables[self.name] = {
++                    str(doc_id): doc
++                    for doc_id, doc in table.items()
++                }
++
++                # Write the newly updated data back to the storage
++                self._write_locked(tables)
+         except BaseException:
+             self._next_id = None
+             raise
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++    @contextmanager
++    def _transaction(self):
++        """
++        Hold the storage's lock for a read-modify-write cycle.
++
++        Storages that coordinate several processes expose a ``lock``; any other
++        storage gets a no-op context so single-process behaviour is unchanged.
++        """
++
++        lock = getattr(self._storage, 'lock', None)
++
++        if lock is None:
++            yield
++        else:
++            with lock:
++                yield
++
++    def _write_locked(self, tables):
++        """
++        Write ``tables`` back to the storage while holding its lock.
++
++        Storages that can replace their file atomically provide
++        ``write_atomic``; everything else falls back to a plain ``write``.
++        """
++
++        write_atomic = getattr(self._storage, 'write_atomic', None)
++
++        if write_atomic is None:
++            self._storage.write(tables)
++        else:
++            write_atomic(tables)

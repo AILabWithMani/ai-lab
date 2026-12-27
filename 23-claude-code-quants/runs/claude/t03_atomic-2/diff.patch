@@ -1,0 +1,153 @@
+diff --git a/tests/test_middlewares.py b/tests/test_middlewares.py
+index acef565..6805c29 100644
+--- a/tests/test_middlewares.py
++++ b/tests/test_middlewares.py
+@@ -121,3 +121,19 @@ def test_caching_rejects_use_after_close(tmpdir):
+ 
+     with TinyDB(path, storage=CachingMiddleware(JSONStorage)) as reopened:
+         assert reopened.all() == [{'key': 'value'}]
++
++
++def test_caching_failed_flush_rolls_back_cache():
++    class FailingStorage(MemoryStorage):
++        def write(self, data):
++            raise IOError('disk full')
++
++    storage = CachingMiddleware(FailingStorage)()
++    storage.WRITE_CACHE_SIZE = 2
++    storage.write({'a': 1})
++
++    with pytest.raises(IOError):
++        storage.write({'b': 2})
++
++    assert storage.read() == {'a': 1}
++    assert storage._cache_modified_count == 1
+diff --git a/tests/test_tables.py b/tests/test_tables.py
+index 249fb82..2a7f0ec 100644
+--- a/tests/test_tables.py
++++ b/tests/test_tables.py
+@@ -248,3 +248,55 @@ def test_persist_empty_does_not_wipe_existing_data(tmpdir):
+     assert len(table) == 1
+     assert table.all() == [{'a': 1}]
+     db.close()
++
++
++@pytest.mark.parametrize('storage_kind', ['memory', 'json', 'caching'])
++def test_failed_operation_leaves_data_unchanged(storage_kind, tmp_path):
++    from tinydb import TinyDB, JSONStorage, where
++    from tinydb.middlewares import CachingMiddleware
++    from tinydb.operations import increment
++    from tinydb.storages import MemoryStorage
++
++    if storage_kind == 'memory':
++        db = TinyDB(storage=MemoryStorage)
++    elif storage_kind == 'json':
++        db = TinyDB(tmp_path / 'db.json', storage=JSONStorage)
++    else:
++        db = TinyDB(storage=CachingMiddleware(MemoryStorage))
++
++    db.insert_multiple([
++        {'name': 'a', 'active': True, 'visits': 1, 'tags': []},
++        {'name': 'b', 'active': True, 'visits': 5, 'tags': []},
++        {'name': 'c', 'active': True, 'tags': []},  # no 'visits'
++        {'name': 'd', 'active': True, 'visits': 2, 'tags': []},
++    ])
++    before = [dict(d) for d in db.all()]
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++    assert db.all() == before
++
++    def nested_then_fail(doc):
++        doc['tags'].append('x')
++        if doc['name'] == 'c':
++            raise RuntimeError
++
++    with pytest.raises(RuntimeError):
++        db.update(nested_then_fail)
++    assert db.all() == before
++
++    with pytest.raises(KeyError):
++        db.update_multiple([
++            ({'visits': 100}, where('name') == 'a'),
++            (increment('visits'), where('name') == 'c'),
++        ])
++    assert db.all() == before
++
++    with pytest.raises(ValueError):
++        db.insert_multiple([{'name': 'e'}, 'not a mapping'])
++    assert db.all() == before
++
++    # Retrying after fixing the data applies the increment exactly once
++    db.update({'visits': 0}, where('name') == 'c')
++    db.update(increment('visits'), where('active') == True)  # noqa: E712
++    assert [d['visits'] for d in db.all()] == [2, 6, 1, 3]
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..f4c8236 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -109,13 +109,23 @@ class CachingMiddleware(Middleware):
+         if self._closed:
+             raise ValueError('I/O operation on closed storage')
+ 
++        old_cache = self.cache
++        old_count = self._cache_modified_count
++
+         # Store data in cache
+         self.cache = data
+         self._cache_modified_count += 1
+ 
+         # Check if we need to flush the cache
+         if self._cache_modified_count >= self.WRITE_CACHE_SIZE:
+-            self.flush()
++            try:
++                self.flush()
++            except BaseException:
++                # The write failed, so roll the cache back to its previous
++                # state instead of keeping data the caller sees as not written
++                self.cache = old_cache
++                self._cache_modified_count = old_count
++                raise
+ 
+     def flush(self):
+         """
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..db2ec41 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -878,9 +879,16 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            #
++            # The documents are deep-copied because storages may hand out
++            # their live data (e.g. ``MemoryStorage`` or ``CachingMiddleware``)
++            # and the updater mutates documents in place. Without the copy,
++            # an updater that raises halfway through would leave the
++            # documents it already processed modified in the storage even
++            # though nothing was written.
+             table = {
+                 self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
++                for doc_id, doc in copy.deepcopy(raw_table).items()
+             }
+ 
+             # Perform the table update operation
+@@ -889,6 +897,9 @@ class Table:
+             # Convert the document IDs back to strings.
+             # This is required as some storages (most notably the JSON file
+             # format) don't support IDs other than strings.
++            # Build a new top-level dict instead of modifying ``tables`` in
++            # place, so the storage's data stays untouched if writing fails.
++            tables = dict(tables)
+             tables[self.name] = {
+                 str(doc_id): doc
+                 for doc_id, doc in table.items()

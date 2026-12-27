@@ -1,0 +1,13 @@
+diff --git a/tinyshop/cart.py b/tinyshop/cart.py
+index e73543a..11de235 100644
+--- a/tinyshop/cart.py
++++ b/tinyshop/cart.py
+@@ -13,7 +13,7 @@ class Cart:
+         del self.items[item]
+ 
+     def subtotal(self):
+-        return round(sum(price_of(item) for item in self.items), 2)
++        return round(sum(price_of(item) * qty for item, qty in self.items.items()), 2)
+ 
+     def total(self):
+         sub = self.subtotal()

@@ -1,0 +1,452 @@
+FFFFFF.                                                                  [100%]
+=================================== FAILURES ===================================
+______________ test_commit_is_one_write_and_reads_see_own_writes _______________
+
+    def test_commit_is_one_write_and_reads_see_own_writes():
+        db = seeded()
+        s = db.storage
+        w0 = s.writes
+        with db.transaction():
+            db.insert({'name': 'Max', 'n': 3})
+            db.update(increment('n'), Q.name == 'Tom')
+            db.remove(Q.name == 'Sarah')
+            db.table('log').insert({'msg': 'changed'})
+            db.table('fresh').insert({'x': 1})
+>           assert s.writes == w0                       # nothing stored yet
+            ^^^^^^^^^^^^^^^^^^^^^
+E           assert 7 == 2
+E            +  where 7 = <hidden_t07_transaction.Counting object at 0xf0334b4a92b0>.writes
+
+hidden_t07_transaction.py:45: AssertionError
+
+During handling of the above exception, another exception occurred:
+
+    def test_commit_is_one_write_and_reads_see_own_writes():
+        db = seeded()
+        s = db.storage
+        w0 = s.writes
+>       with db.transaction():
+             ^^^^^^^^^^^^^^^^
+
+hidden_t07_transaction.py:39: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/contextlib.py:158: in __exit__
+    self.gen.throw(value)
+tinydb/database.py:381: in transaction
+    self._tx_release(owner)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['fresh', 'log', '_default'], tables_count=3, default_table_documents_count=2, all_tables_documents_count=['fresh=1', 'log=2', '_default=2']>
+owner = <_MainThread(MainThread, started 264103132569632)>
+
+    def _tx_release(self, owner: threading.Thread) -> None:
+        """
+        Mark the transaction as finished and wake up waiting threads.
+    
+        Called with ``_tx_lock`` held by the owning thread, after the commit
+        or rollback has been performed.
+        """
+        assert self._tx_owner is owner
+        self._tx_owner = None
+        self._tx_depth = 0
+        self._tx_local.transaction = None
+        # Wake up all writers that were waiting for this transaction to end
+>       self._tx_lock.notify_all()
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_thread.lock' object has no attribute 'notify_all'
+
+tinydb/database.py:311: AttributeError
+__________________ test_rollback_leaves_everything_as_before ___________________
+
+    def test_rollback_leaves_everything_as_before():
+        db = seeded()
+        s = db.storage
+        assert len(db.search(Q.n >= 1)) == 2            # cached before
+        before, w0 = state(db), s.writes
+        err = RuntimeError('boom')
+        with pytest.raises(RuntimeError) as info:
+            with db.transaction():
+                db.insert({'name': 'Max', 'n': 3})
+                db.update(increment('n'))               # in-place change of every doc
+                db.update({'name': 'TOM'}, doc_ids=[1])
+                db.remove(doc_ids=[2])
+                db.table('log').truncate()
+                db.table('fresh').insert({'x': 1})
+                db.drop_table('log')
+                assert len(db.search(Q.n >= 1)) == 2    # cached inside
+>               raise err
+E               RuntimeError: boom
+
+hidden_t07_transaction.py:75: RuntimeError
+
+During handling of the above exception, another exception occurred:
+
+    def test_rollback_leaves_everything_as_before():
+        db = seeded()
+        s = db.storage
+        assert len(db.search(Q.n >= 1)) == 2            # cached before
+        before, w0 = state(db), s.writes
+        err = RuntimeError('boom')
+        with pytest.raises(RuntimeError) as info:
+>           with db.transaction():
+                 ^^^^^^^^^^^^^^^^
+
+hidden_t07_transaction.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/contextlib.py:158: in __exit__
+    self.gen.throw(value)
+tinydb/database.py:381: in transaction
+    self._tx_release(owner)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['fresh', '_default'], tables_count=2, default_table_documents_count=2, all_tables_documents_count=['fresh=1', '_default=2']>
+owner = <_MainThread(MainThread, started 264103132569632)>
+
+    def _tx_release(self, owner: threading.Thread) -> None:
+        """
+        Mark the transaction as finished and wake up waiting threads.
+    
+        Called with ``_tx_lock`` held by the owning thread, after the commit
+        or rollback has been performed.
+        """
+        assert self._tx_owner is owner
+        self._tx_owner = None
+        self._tx_depth = 0
+        self._tx_local.transaction = None
+        # Wake up all writers that were waiting for this transaction to end
+>       self._tx_lock.notify_all()
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_thread.lock' object has no attribute 'notify_all'
+
+tinydb/database.py:311: AttributeError
+___________________________ test_nested_joins_outer ____________________________
+
+    def test_nested_joins_outer():
+        db = seeded()
+        s = db.storage
+        w0 = s.writes
+        with db.transaction():
+            db.insert({'name': 'A'})
+>           with db.transaction():
+                 ^^^^^^^^^^^^^^^^
+
+hidden_t07_transaction.py:95: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/contextlib.py:137: in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['log', '_default'], tables_count=2, default_table_documents_count=3, all_tables_documents_count=['log=1', '_default=3']>
+
+    @contextmanager
+    def transaction(self):
+        """
+        Group multiple write operations into a single transaction.
+    
+        Use as a context manager::
+    
+            with db.transaction():
+                db.insert({'foo': 'bar'})
+                db.table('other').insert({'baz': 1})
+    
+        Inside the block, every read (``search``, ``get``, ``all``, ``len``,
+        ``count``, ``contains``, ``tables``, ...) sees the writes made by the
+        block itself, but nothing reaches the storage until the block ends.
+        On a successful exit, all changes across all tables are written to the
+        storage with a single write operation.
+    
+        If the block raises an exception, nothing is written and the exception
+        propagates. Afterwards the database behaves exactly as if the block had
+        never run: same data, same tables (including after ``drop_table`` or
+        ``truncate`` inside the block), same search results, and later inserts
+        get the same document IDs they would have got.
+    
+        A ``transaction()`` nested inside another one simply joins the outer
+        transaction: it adds no extra commit point of its own.
+    
+        Transactions are thread-local: a transaction belongs to the thread
+        that opened it. Other threads don't see its uncommitted writes and can
+        keep reading the committed state while it is open, but their write
+        operations wait until the transaction has committed or rolled back.
+        """
+    
+        # Fast path for the common single-threaded case
+        if self._tx_owner is None:
+            with self._tx_lock:
+                owner = threading.current_thread()
+                tx = _Transaction(self._storage.read())
+    
+                # Snapshot everything that a rollback needs to restore, so
+                # the database returns to exactly its pre-transaction state.
+                saved_next_ids = {
+                    name: table._next_id for name, table in self._tables.items()
+                }
+                saved_caches = {
+                    name: copy.copy(table._query_cache)
+                    for name, table in self._tables.items()
+                }
+                saved_tables = dict(self._tables)
+    
+                self._tx_owner = owner
+                self._tx_depth = 1
+                self._tx_local.transaction = tx
+    
+            try:
+                yield
+            except BaseException:
+                with self._tx_lock:
+                    # Roll back: discard the working copy (the storage was
+                    # never touched) and restore the cached state.
+                    self._tables.clear()
+                    self._tables.update(saved_tables)
+                    for name, table in self._tables.items():
+                        table._next_id = saved_next_ids.get(name)
+                        try:
+                            table._query_cache.clear()
+                            table._query_cache.update(saved_caches.get(name, {}))
+                        except Exception:  # pragma: no cover - defensive
+                            pass
+                    self._tx_release(owner)
+                raise
+            else:
+                with self._tx_lock:
+                    # Commit: a single storage write for all tables.
+                    self._tx_commit(tx)
+                    self._tx_release(owner)
+    
+                # The committed data is now the source of truth; drop stale
+                # caches so later reads (possibly from other threads) pick it
+                # up. This happens outside the lock: worst case another thread
+                # re-derives an identical cache entry in the meantime.
+                for table in self._tables.values():
+                    table.clear_cache()
+            return
+    
+        # A transaction is already open. If we own it, join it; otherwise wait
+        # until its owner commits or rolls back before opening our own.
+        with self._tx_lock:
+            while self._tx_owner is not None:
+>               self._tx_lock.wait()
+                ^^^^^^^^^^^^^^^^^^
+E               AttributeError: '_thread.lock' object has no attribute 'wait'
+
+tinydb/database.py:401: AttributeError
+
+During handling of the above exception, another exception occurred:
+
+    def test_nested_joins_outer():
+        db = seeded()
+        s = db.storage
+        w0 = s.writes
+>       with db.transaction():
+             ^^^^^^^^^^^^^^^^
+
+hidden_t07_transaction.py:93: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/contextlib.py:158: in __exit__
+    self.gen.throw(value)
+tinydb/database.py:381: in transaction
+    self._tx_release(owner)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['log', '_default'], tables_count=2, default_table_documents_count=3, all_tables_documents_count=['log=1', '_default=3']>
+owner = <_MainThread(MainThread, started 264103132569632)>
+
+    def _tx_release(self, owner: threading.Thread) -> None:
+        """
+        Mark the transaction as finished and wake up waiting threads.
+    
+        Called with ``_tx_lock`` held by the owning thread, after the commit
+        or rollback has been performed.
+        """
+        assert self._tx_owner is owner
+        self._tx_owner = None
+        self._tx_depth = 0
+        self._tx_local.transaction = None
+        # Wake up all writers that were waiting for this transaction to end
+>       self._tx_lock.notify_all()
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_thread.lock' object has no attribute 'notify_all'
+
+tinydb/database.py:311: AttributeError
+_____________________ test_json_file_untouched_on_rollback _____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-847/test_json_file_untouched_on_ro0')
+
+    def test_json_file_untouched_on_rollback(tmp_path):
+        path = tmp_path / 'db.json'
+        db = TinyDB(str(path))
+        db.insert({'a': 1})
+        raw = path.read_bytes()
+        with pytest.raises(KeyError):
+            with db.transaction():
+                db.insert({'a': 2})
+>               db.update(increment('missing'))
+
+hidden_t07_transaction.py:110: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:565: in update
+    self._update_table(updater)
+tinydb/table.py:887: in _update_table
+    updater(table)
+tinydb/table.py:562: in updater
+    perform_update(table, doc_id)
+tinydb/table.py:488: in perform_update
+    fields(table[doc_id])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+doc = {'a': 1}
+
+    def transform(doc: MutableMapping):
+>       doc[field] += 1
+        ^^^^^^^^^^
+E       KeyError: 'missing'
+
+tinydb/operations.py:63: KeyError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-847/test_json_file_untouched_on_ro0')
+
+    def test_json_file_untouched_on_rollback(tmp_path):
+        path = tmp_path / 'db.json'
+        db = TinyDB(str(path))
+        db.insert({'a': 1})
+        raw = path.read_bytes()
+        with pytest.raises(KeyError):
+>           with db.transaction():
+                 ^^^^^^^^^^^^^^^^
+
+hidden_t07_transaction.py:108: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/contextlib.py:158: in __exit__
+    self.gen.throw(value)
+tinydb/database.py:381: in transaction
+    self._tx_release(owner)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=2, all_tables_documents_count=['_default=2']>
+owner = <_MainThread(MainThread, started 264103132569632)>
+
+    def _tx_release(self, owner: threading.Thread) -> None:
+        """
+        Mark the transaction as finished and wake up waiting threads.
+    
+        Called with ``_tx_lock`` held by the owning thread, after the commit
+        or rollback has been performed.
+        """
+        assert self._tx_owner is owner
+        self._tx_owner = None
+        self._tx_depth = 0
+        self._tx_local.transaction = None
+        # Wake up all writers that were waiting for this transaction to end
+>       self._tx_lock.notify_all()
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_thread.lock' object has no attribute 'notify_all'
+
+tinydb/database.py:311: AttributeError
+____________________ test_transaction_belongs_to_its_thread ____________________
+
+    def test_transaction_belongs_to_its_thread():
+        db = seeded()
+        errors = []
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Max', 'n': 3})
+                    assert db.count(Q.name == 'Max') == 1
+                    assert len(db.search(Q.n >= 1)) == 3
+                    inside.set()
+                    finish.wait(10)
+                    assert db.count(Q.name == 'Max') == 1
+            except BaseException as e:                       # noqa
+                errors.append(e)
+    
+        assert len(db.search(Q.n >= 1)) == 2
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        # other threads don't see uncommitted writes, and reading doesn't block
+>       assert in_thread(lambda: db.count(Q.name == 'Max')) == 0
+E       assert 1 == 0
+E        +  where 1 = in_thread(<function test_transaction_belongs_to_its_thread.<locals>.<lambda> at 0xf0334b4ca980>)
+
+hidden_t07_transaction.py:155: AssertionError
+_______________ test_rollback_in_one_thread_while_another_writes _______________
+
+    def test_rollback_in_one_thread_while_another_writes():
+        db = seeded()
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Gone'})
+                    db.update({'n': 100})
+                    inside.set()
+                    finish.wait(10)
+                    raise RuntimeError('rollback')
+            except RuntimeError:
+                pass
+    
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        w = threading.Thread(target=lambda: db.insert({'name': 'Kept', 'n': 5}), daemon=True)
+        w.start()
+        finish.set()
+        t.join(10)
+        w.join(10)
+>       assert sorted(d['name'] for d in db) == ['Kept', 'Sarah', 'Tom']
+E       AssertionError: assert ['Gone', 'Kep...Sarah', 'Tom'] == ['Kept', 'Sarah', 'Tom']
+E         
+E         At index 0 diff: 'Gone' != 'Kept'
+E         Left contains one more item: 'Tom'
+E         Use -v to get more diff
+
+hidden_t07_transaction.py:197: AssertionError
+=============================== warnings summary ===============================
+hidden_t07_transaction.py::test_rollback_in_one_thread_while_another_writes
+  /home/mani/ai-lab-demo/23/.venv/lib/python3.12/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-3 (worker)
+  
+  Traceback (most recent call last):
+    File "/tmp/ailab23-q4-t07_transaction-3-lrvvdv1u/repo/tinydb/database.py", line 367, in transaction
+      yield
+    File "/tmp/ailab23-q4-t07_transaction-3-lrvvdv1u/repo/hidden_t07_transaction.py", line 185, in worker
+      raise RuntimeError('rollback')
+  RuntimeError: rollback
+  
+  During handling of the above exception, another exception occurred:
+  
+  Traceback (most recent call last):
+    File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/tmp/ailab23-q4-t07_transaction-3-lrvvdv1u/repo/hidden_t07_transaction.py", line 180, in worker
+      with db.transaction():
+           ^^^^^^^^^^^^^^^^
+    File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/contextlib.py", line 158, in __exit__
+      self.gen.throw(value)
+    File "/tmp/ailab23-q4-t07_transaction-3-lrvvdv1u/repo/tinydb/database.py", line 381, in transaction
+      self._tx_release(owner)
+    File "/tmp/ailab23-q4-t07_transaction-3-lrvvdv1u/repo/tinydb/database.py", line 311, in _tx_release
+      self._tx_lock.notify_all()
+      ^^^^^^^^^^^^^^^^^^^^^^^^
+  AttributeError: '_thread.lock' object has no attribute 'notify_all'
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED hidden_t07_transaction.py::test_commit_is_one_write_and_reads_see_own_writes
+FAILED hidden_t07_transaction.py::test_rollback_leaves_everything_as_before
+FAILED hidden_t07_transaction.py::test_nested_joins_outer - AttributeError: '...
+FAILED hidden_t07_transaction.py::test_json_file_untouched_on_rollback - Attr...
+FAILED hidden_t07_transaction.py::test_transaction_belongs_to_its_thread - as...
+FAILED hidden_t07_transaction.py::test_rollback_in_one_thread_while_another_writes

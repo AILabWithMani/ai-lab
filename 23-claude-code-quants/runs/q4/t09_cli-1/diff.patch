@@ -1,0 +1,247 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..0d1f07a
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,240 @@
++"""
++Command-line interface for inspecting TinyDB database files.
++
++Usage:
++    python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables                              Print table names, one per line, sorted
++    count TABLE                         Print the number of documents in TABLE
++    dump TABLE                          Print TABLE's documents as a JSON array
++    find TABLE FIELD=VALUE [...]        Print documents where all fields match
++
++This tool is read-only: it never creates or modifies the database file.
++"""
++
++import json
++import sys
++from typing import Any, Optional
++
++
++def parse_value(value_str: str) -> Any:
++    """
++    Parse a VALUE string as JSON if valid, otherwise return as plain string.
++
++    Examples:
++        "30" -> 30 (int)
++        "true" -> True (bool)
++        '["a"]' -> ["a"] (list)
++        "Tom" -> "Tom" (string)
++    """
++    try:
++        return json.loads(value_str)
++    except (json.JSONDecodeError, ValueError):
++        return value_str
++
++
++def get_nested_value(data: dict, dotted_path: str) -> Optional[Any]:
++    """
++    Retrieve a value from a nested dictionary using dot notation.
++
++    Example:
++        get_nested_value({"address": {"city": "Paris"}}, "address.city") -> "Paris"
++
++    Returns None if the path doesn't exist.
++    """
++    parts = dotted_path.split('.')
++    current = data
++
++    for part in parts:
++        if isinstance(current, dict) and part in current:
++            current = current[part]
++        else:
++            return None
++
++    return current
++
++
++def read_database(path: str) -> Optional[dict]:
++    """
++    Read a TinyDB database file.
++
++    Returns the parsed JSON data, or None if the file is empty.
++    Raises FileNotFoundError if the file doesn't exist.
++    """
++    try:
++        with open(path, 'r', encoding='utf-8') as f:
++            content = f.read()
++            if not content.strip():
++                return None
++            return json.loads(content)
++    except FileNotFoundError:
++        raise
++    except json.JSONDecodeError as e:
++        print(f"Error: Invalid JSON in database file: {e}", file=sys.stderr)
++        sys.exit(2)
++
++
++def get_table(data: Optional[dict], table_name: str) -> dict:
++    """
++    Get a table from the database data.
++
++    Returns an empty dict if the table doesn't exist.
++    """
++    if data is None:
++        return {}
++
++    return data.get(table_name, {})
++
++
++def format_document(doc_id: str, doc: dict) -> dict:
++    """
++    Format a document for output, adding the _id field as a number.
++    """
++    result = dict(doc)
++    result['_id'] = int(doc_id)
++    return result
++
++
++def cmd_tables(data: Optional[dict]) -> None:
++    """
++    Print all table names, one per line, sorted.
++    """
++    if data is None:
++        return
++
++    for table_name in sorted(data.keys()):
++        print(table_name)
++
++
++def cmd_count(data: Optional[dict], table_name: str) -> None:
++    """
++    Print the number of documents in a table.
++    """
++    table = get_table(data, table_name)
++    print(len(table))
++
++
++def cmd_dump(data: Optional[dict], table_name: str) -> None:
++    """
++    Print all documents in a table as a JSON array.
++    """
++    table = get_table(data, table_name)
++
++    # Sort by document ID (numeric order)
++    sorted_docs = sorted(table.items(), key=lambda x: int(x[0]))
++
++    documents = [format_document(doc_id, doc) for doc_id, doc in sorted_docs]
++
++    print(json.dumps(documents, indent=2))
++
++
++def cmd_find(data: Optional[dict], table_name: str, filters: list[str]) -> None:
++    """
++    Print documents matching all specified field=value criteria.
++    """
++    if not filters:
++        print("Error: find requires at least one FIELD=VALUE argument", file=sys.stderr)
++        sys.exit(2)
++
++    table = get_table(data, table_name)
++
++    # Parse all filters
++    parsed_filters = []
++    for filter_arg in filters:
++        if '=' not in filter_arg:
++            print(f"Error: Invalid filter format: {filter_arg}", file=sys.stderr)
++            sys.exit(2)
++
++        field, value_str = filter_arg.split('=', 1)
++        value = parse_value(value_str)
++        parsed_filters.append((field, value))
++
++    # Sort by document ID and filter
++    sorted_docs = sorted(table.items(), key=lambda x: int(x[0]))
++
++    matching_docs = []
++    for doc_id, doc in sorted_docs:
++        # Check if all filters match
++        matches = True
++        for field, value in parsed_filters:
++            doc_value = get_nested_value(doc, field)
++            if doc_value != value:
++                matches = False
++                break
++
++        if matches:
++            matching_docs.append(format_document(doc_id, doc))
++
++    print(json.dumps(matching_docs, indent=2))
++
++
++def print_usage() -> None:
++    """
++    Print usage information.
++    """
++    print("Usage: python -m tinydb FILE COMMAND ...", file=sys.stderr)
++    print("", file=sys.stderr)
++    print("Commands:", file=sys.stderr)
++    print("  tables                    Print table names, one per line, sorted", file=sys.stderr)
++    print("  count TABLE               Print the number of documents in TABLE", file=sys.stderr)
++    print("  dump TABLE                Print TABLE's documents as a JSON array", file=sys.stderr)
++    print("  find TABLE FIELD=VALUE... Print matching documents", file=sys.stderr)
++
++
++def main() -> None:
++    """
++    Main entry point for the CLI.
++    """
++    args = sys.argv[1:]
++
++    if len(args) < 2:
++        print_usage()
++        sys.exit(2)
++
++    db_path = args[0]
++    command = args[1]
++    remaining_args = args[2:]
++
++    # Read the database (this will raise FileNotFoundError if missing)
++    try:
++        data = read_database(db_path)
++    except FileNotFoundError:
++        print(f"Error: Database file not found: {db_path}", file=sys.stderr)
++        sys.exit(2)
++
++    # Execute the command
++    if command == 'tables':
++        if remaining_args:
++            print("Error: tables command takes no arguments", file=sys.stderr)
++            sys.exit(2)
++        cmd_tables(data)
++
++    elif command == 'count':
++        if len(remaining_args) != 1:
++            print("Error: count requires exactly one TABLE argument", file=sys.stderr)
++            sys.exit(2)
++        cmd_count(data, remaining_args[0])
++
++    elif command == 'dump':
++        if len(remaining_args) != 1:
++            print("Error: dump requires exactly one TABLE argument", file=sys.stderr)
++            sys.exit(2)
++        cmd_dump(data, remaining_args[0])
++
++    elif command == 'find':
++        if len(remaining_args) < 2:
++            print("Error: find requires TABLE and at least one FIELD=VALUE", file=sys.stderr)
++            sys.exit(2)
++        table_name = remaining_args[0]
++        filters = remaining_args[1:]
++        cmd_find(data, table_name, filters)
++
++    else:
++        print(f"Error: Unknown command: {command}", file=sys.stderr)
++        print_usage()
++        sys.exit(2)
++
++
++if __name__ == '__main__':
++    main()
+\ No newline at end of file

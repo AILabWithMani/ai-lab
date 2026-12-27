@@ -1,0 +1,13 @@
+diff --git a/tinyshop/inventory.py b/tinyshop/inventory.py
+index a126487..10afee9 100644
+--- a/tinyshop/inventory.py
++++ b/tinyshop/inventory.py
+@@ -6,7 +6,7 @@ class Inventory:
+         self.stock = dict(stock or {})
+ 
+     def count(self, item):
+-        return self.stock[item]
++        return self.stock.get(item, 0)
+ 
+     def take(self, item, qty):
+         if self.count(item) < qty:

@@ -1,0 +1,50 @@
+diff --git a/tinyshop/files.py b/tinyshop/files.py
+new file mode 100644
+index 0000000..4dcbd1c
+--- /dev/null
++++ b/tinyshop/files.py
+@@ -0,0 +1,33 @@
++"""Load a cart from a CSV file of `item,qty` lines."""
++from .cart import Cart
++
++
++def load_cart(path):
++    """Read a CSV file of `item,qty` lines into a Cart.
++
++    Blank lines and lines starting with '#' are skipped, as is an optional
++    `item,qty` header line. Spaces around values are allowed.
++    """
++    cart = Cart()
++    with open(path) as f:
++        for lineno, raw in enumerate(f, 1):
++            line = raw.strip()
++            if not line or line.startswith("#"):
++                continue
++            if line.lower() == "item,qty":
++                continue  # optional header
++            item, sep, qty = line.partition(",")
++            item = item.strip()
++            qty = qty.strip()
++            if not sep:
++                raise ValueError(f"{path}:{lineno}: expected 'item,qty', got {raw!r}")
++            if not item:
++                raise ValueError(f"{path}:{lineno}: missing item name in {raw!r}")
++            try:
++                qty = int(qty)
++            except ValueError:
++                raise ValueError(
++                    f"{path}:{lineno}: quantity must be an integer, got {qty!r}"
++                ) from None
++            cart.add(item, qty)
++    return cart
+\ No newline at end of file
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..6b18e9f 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -16,4 +16,4 @@ def calc_tax(amount):
+ 
+ 
+ def discount(amount, rate):
+-    return int(amount * (1 - rate) * 100) / 100
++    return round(amount * (1 - rate), 2)

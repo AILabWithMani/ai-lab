@@ -1,0 +1,7 @@
+[
+ {
+  "id": "t10_paging",
+  "name": "sorting and paging",
+  "prompt": "Our API needs paging. Add `Table.find(cond=None, *, sort=None, reverse=False, limit=None, offset=0)`, also usable as `db.find(...)` for the default table. It returns a list of documents:\n\n- those matching `cond` (all documents if cond is None),\n- sorted by `sort`, which is either a field name (a dotted path like 'address.city' reaches into nested objects) or a function that takes a document; no sort means insertion order,\n- then `offset` documents are skipped and at most `limit` come back.\n\nDocuments that don't have the sort field come after all others, whatever `reverse` is, in insertion order. Ties keep insertion order too. A negative limit or offset raises ValueError. find() must not change what search() returns or how it caches."
+ }
+]

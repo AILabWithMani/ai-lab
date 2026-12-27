@@ -1,0 +1,134 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..8186ba7 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -981,3 +981,44 @@ def test_lambda_query():
+     query.is_cacheable = lambda: False
+     assert db.search(query) == [{'foo': 'bar'}]
+     assert not db._query_cache
++
++
++@pytest.mark.parametrize('storage_kind', ['memory', 'json', 'caching'])
++def test_failed_update_leaves_data_unchanged(storage_kind, tmp_path):
++    from tinydb.middlewares import CachingMiddleware
++    from tinydb.operations import add, increment
++    from tinydb.storages import MemoryStorage
++
++    if storage_kind == 'memory':
++        db = TinyDB(storage=MemoryStorage)
++    elif storage_kind == 'json':
++        db = TinyDB(tmp_path / 'test.db', storage=JSONStorage)
++    else:
++        db = TinyDB(tmp_path / 'test.db',
++                    storage=CachingMiddleware(JSONStorage))
++
++    User = Query()
++    db.insert_multiple([
++        {'name': 'a', 'active': True, 'visits': 1, 'tags': ['x']},
++        {'name': 'b', 'active': True},  # no 'visits' / 'tags' yet
++        {'name': 'c', 'active': True, 'visits': 5, 'tags': ['y']},
++    ])
++    before = [dict(d) for d in db.all()]
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), User.active == True)  # noqa: E712
++    assert [dict(d) for d in db.all()] == before
++
++    # Nested values must not leak either (``+=`` on a list mutates it)
++    with pytest.raises(KeyError):
++        db.update(add('tags', ['z']), User.active == True)  # noqa: E712
++    assert [dict(d) for d in db.all()] == before
++
++    with pytest.raises(KeyError):
++        db.update_multiple([(increment('visits'), User.active == True)])  # noqa: E712
++    assert [dict(d) for d in db.all()] == before
++
++    # The user's scenario: fix the missing field, retry, get correct counts
++    db.update({'visits': 0}, User.name == 'b')
++    db.update(increment('visits'), User.active == True)  # noqa: E712
++    assert sorted(d['visits'] for d in db.all()) == [1, 2, 6]
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..22e52d4 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -484,12 +485,14 @@ class Table:
+         if callable(fields):
+             def perform_update(table, doc_id):
+                 # Update documents by calling the update function provided by
+-                # the user
+-                fields(table[doc_id])
++                # the user. The function runs on a private copy (see
++                # ``_copy_for_update``) so a failure leaves storage untouched.
++                doc = self._copy_for_update(table, doc_id)
++                fields(doc)
+         else:
+             def perform_update(table, doc_id):
+                 # Update documents by setting all fields from the provided data
+-                table[doc_id].update(fields)
++                self._copy_for_update(table, doc_id).update(fields)
+ 
+         if doc_ids is not None:
+             # Perform the update operation for documents specified by a list
+@@ -580,14 +583,17 @@ class Table:
+ 
+         # Define the function that will perform the update
+         def perform_update(fields, table, doc_id):
++            # Work on a private copy (see ``_copy_for_update``)
++            doc = self._copy_for_update(table, doc_id)
++
+             if callable(fields):
+                 # Update documents by calling the update function provided
+                 # by the user
+-                fields(table[doc_id])
++                fields(doc)
+             else:
+                 # Update documents by setting all fields from the provided
+                 # data
+-                table[doc_id].update(fields)
++                doc.update(fields)
+ 
+         # Perform the update operation for documents specified by a query
+ 
+@@ -841,6 +847,22 @@ class Table:
+ 
+         return table
+ 
++    @staticmethod
++    def _copy_for_update(table: dict, doc_id) -> MutableMapping:
++        """
++        Replace ``table[doc_id]`` with a deep copy and return that copy.
++
++        The documents in ``table`` may be the very objects held by the
++        storage (e.g. ``MemoryStorage`` or ``CachingMiddleware`` return their
++        live data from ``read``). Mutating them in place would make a
++        partially applied update visible even if the update later raises
++        and is never written back. A deep copy is needed because operations
++        like ``add`` with a list mutate nested values in place.
++        """
++        doc = copy.deepcopy(table[doc_id])
++        table[doc_id] = doc
++        return doc
++
+     def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+         """
+         Perform a table update operation.
+@@ -867,6 +889,11 @@ class Table:
+             if tables is None:
+                 # The database is empty
+                 tables = {}
++            else:
++                # Storages may hand out their live data (e.g. MemoryStorage
++                # or CachingMiddleware), so never modify it in place: work on
++                # a shallow copy and only hand it back via ``write``.
++                tables = dict(tables)
+ 
+             try:
+                 raw_table = tables[self.name]

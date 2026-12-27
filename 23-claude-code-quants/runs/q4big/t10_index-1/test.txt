@@ -1,0 +1,475 @@
+FFFFF                                                                    [100%]
+=================================== FAILURES ===================================
+__________________________ test_lookups_use_the_index __________________________
+
+    def test_lookups_use_the_index():
+        db = TinyDB(storage=MemoryStorage)
+        n = 200_000
+>       db.insert_multiple({'email': f'u{i}@x.org', 'group': i % 7, 'addr': {'city': f'c{i % 1000}'}}
+                           for i in range(n))
+
+hidden_t10_index.py:31: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:405: in insert_multiple
+    self._update_table(updater)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Table name='_default', total=0, storage=<tinydb.storages.MemoryStorage object at 0xea3672cef680>>
+updater = <function Table.insert_multiple.<locals>.updater at 0xea3672d50180>
+
+    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+        """
+        Perform a table update operation.
+    
+        The storage interface used by TinyDB only allows to read/write the
+        complete database data, but not modifying only portions of it. Thus,
+        to only update portions of the table data, we first perform a read
+        operation, perform the update on the table data and then write
+        the updated data back to the storage.
+    
+        As a further optimization, we don't convert the documents into the
+        document class, as the table data will *not* be returned to the user.
+        """
+    
+        # Inserting a document computes the next document ID *before*
+        # the table update runs, so a failure anywhere in this method
+        # (the updater, or converting and writing back the data) would
+        # leave the cached ID counter out of sync with the actual table
+        # contents. Reset it on any exception so the next insert derives
+        # the ID from the table's actual contents again (see issue #657).
+        try:
+            tables = self._storage.read()
+    
+            if tables is None:
+                # The database is empty
+                tables = {}
+    
+            try:
+                raw_table = tables[self.name]
+            except KeyError:
+                # The table does not exist yet, so it is empty
+                raw_table = {}
+    
+            # Remember what the indexes currently say about every document,
+            # *before* the updater runs. Updaters may modify documents in
+            # place (``update(fields, cond)`` does), so comparing documents
+            # afterwards would miss those changes; comparing against this
+            # snapshot of the indexed values cannot. Only the indexed values
+            # are copied -- not whole documents -- so this stays cheap even
+            # for large tables with many indexes.
+            before = self._index_state()
+    
+            # Remember which document IDs existed before the updater ran, so
+            # the index maintenance below only has to look at the documents
+            # that were added or removed instead of re-resolving every indexed
+            # value on every write (which would make writes O(documents)).
+            before_ids = {path: set(values) for path, values in before.items()}
+    
+            # Convert the document IDs to the document ID class.
+            # This is required as the rest of TinyDB expects the document IDs
+            # to be an instance of ``self.document_id_class`` but the storage
+            # might convert dict keys to strings.
+            table = {
+                self.document_id_class(doc_id): doc
+                for doc_id, doc in raw_table.items()
+            }
+    
+            # Perform the table update operation
+            updater(table)
+    
+            # Convert the document IDs back to strings.
+            # This is required as some storages (most notably the JSON file
+            # format) don't support IDs other than strings.
+            stored = {
+                str(doc_id): doc
+                for doc_id, doc in table.items()
+            }
+    
+            # Keep the indexes of this table up to date. This is done here,
+            # after the updater ran but before writing, so a failed write
+            # leaves the indexes describing the stored data (which is what
+            # they are rebuilt from anyway).
+>           self._update_indexes(stored, before, before_ids)
+E           TypeError: Table._update_indexes() takes from 2 to 3 positional arguments but 4 were given
+
+tinydb/table.py:1292: TypeError
+____________________ test_still_fast_with_writes_in_between ____________________
+
+    def test_still_fast_with_writes_in_between():
+        db = TinyDB(storage=MemoryStorage)
+        n = 100_000
+>       db.insert_multiple({'email': f'u{i}@x.org'} for i in range(n))
+
+hidden_t10_index.py:52: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:405: in insert_multiple
+    self._update_table(updater)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Table name='_default', total=0, storage=<tinydb.storages.MemoryStorage object at 0xea366aa96b10>>
+updater = <function Table.insert_multiple.<locals>.updater at 0xea3672d50fe0>
+
+    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+        """
+        Perform a table update operation.
+    
+        The storage interface used by TinyDB only allows to read/write the
+        complete database data, but not modifying only portions of it. Thus,
+        to only update portions of the table data, we first perform a read
+        operation, perform the update on the table data and then write
+        the updated data back to the storage.
+    
+        As a further optimization, we don't convert the documents into the
+        document class, as the table data will *not* be returned to the user.
+        """
+    
+        # Inserting a document computes the next document ID *before*
+        # the table update runs, so a failure anywhere in this method
+        # (the updater, or converting and writing back the data) would
+        # leave the cached ID counter out of sync with the actual table
+        # contents. Reset it on any exception so the next insert derives
+        # the ID from the table's actual contents again (see issue #657).
+        try:
+            tables = self._storage.read()
+    
+            if tables is None:
+                # The database is empty
+                tables = {}
+    
+            try:
+                raw_table = tables[self.name]
+            except KeyError:
+                # The table does not exist yet, so it is empty
+                raw_table = {}
+    
+            # Remember what the indexes currently say about every document,
+            # *before* the updater runs. Updaters may modify documents in
+            # place (``update(fields, cond)`` does), so comparing documents
+            # afterwards would miss those changes; comparing against this
+            # snapshot of the indexed values cannot. Only the indexed values
+            # are copied -- not whole documents -- so this stays cheap even
+            # for large tables with many indexes.
+            before = self._index_state()
+    
+            # Remember which document IDs existed before the updater ran, so
+            # the index maintenance below only has to look at the documents
+            # that were added or removed instead of re-resolving every indexed
+            # value on every write (which would make writes O(documents)).
+            before_ids = {path: set(values) for path, values in before.items()}
+    
+            # Convert the document IDs to the document ID class.
+            # This is required as the rest of TinyDB expects the document IDs
+            # to be an instance of ``self.document_id_class`` but the storage
+            # might convert dict keys to strings.
+            table = {
+                self.document_id_class(doc_id): doc
+                for doc_id, doc in raw_table.items()
+            }
+    
+            # Perform the table update operation
+            updater(table)
+    
+            # Convert the document IDs back to strings.
+            # This is required as some storages (most notably the JSON file
+            # format) don't support IDs other than strings.
+            stored = {
+                str(doc_id): doc
+                for doc_id, doc in table.items()
+            }
+    
+            # Keep the indexes of this table up to date. This is done here,
+            # after the updater ran but before writing, so a failed write
+            # leaves the indexes describing the stored data (which is what
+            # they are rebuilt from anyway).
+>           self._update_indexes(stored, before, before_ids)
+E           TypeError: Table._update_indexes() takes from 2 to 3 positional arguments but 4 were given
+
+tinydb/table.py:1292: TypeError
+________________ test_results_match_a_scan_through_every_write _________________
+
+    def test_results_match_a_scan_through_every_write():
+        db = TinyDB(storage=MemoryStorage)
+        db.create_index('k')
+        db.create_index(['a', 'b'])
+        rows = [{'k': 1}, {'k': 2, 'a': {'b': 1}}, {'k': None}, {'x': 1}, {'k': 1, 'a': {'b': 2}},
+                {'k': True}, {'k': 1.0}, {'k': 'one'}, {'k': [1, 2]}, {'k': {'n': 1}}, {'a': 5}]
+>       db.insert_multiple(copy.deepcopy(rows))
+
+hidden_t10_index.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:405: in insert_multiple
+    self._update_table(updater)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Table name='_default', total=0, storage=<tinydb.storages.MemoryStorage object at 0xea367112ba70>>
+updater = <function Table.insert_multiple.<locals>.updater at 0xea3672d51120>
+
+    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+        """
+        Perform a table update operation.
+    
+        The storage interface used by TinyDB only allows to read/write the
+        complete database data, but not modifying only portions of it. Thus,
+        to only update portions of the table data, we first perform a read
+        operation, perform the update on the table data and then write
+        the updated data back to the storage.
+    
+        As a further optimization, we don't convert the documents into the
+        document class, as the table data will *not* be returned to the user.
+        """
+    
+        # Inserting a document computes the next document ID *before*
+        # the table update runs, so a failure anywhere in this method
+        # (the updater, or converting and writing back the data) would
+        # leave the cached ID counter out of sync with the actual table
+        # contents. Reset it on any exception so the next insert derives
+        # the ID from the table's actual contents again (see issue #657).
+        try:
+            tables = self._storage.read()
+    
+            if tables is None:
+                # The database is empty
+                tables = {}
+    
+            try:
+                raw_table = tables[self.name]
+            except KeyError:
+                # The table does not exist yet, so it is empty
+                raw_table = {}
+    
+            # Remember what the indexes currently say about every document,
+            # *before* the updater runs. Updaters may modify documents in
+            # place (``update(fields, cond)`` does), so comparing documents
+            # afterwards would miss those changes; comparing against this
+            # snapshot of the indexed values cannot. Only the indexed values
+            # are copied -- not whole documents -- so this stays cheap even
+            # for large tables with many indexes.
+            before = self._index_state()
+    
+            # Remember which document IDs existed before the updater ran, so
+            # the index maintenance below only has to look at the documents
+            # that were added or removed instead of re-resolving every indexed
+            # value on every write (which would make writes O(documents)).
+            before_ids = {path: set(values) for path, values in before.items()}
+    
+            # Convert the document IDs to the document ID class.
+            # This is required as the rest of TinyDB expects the document IDs
+            # to be an instance of ``self.document_id_class`` but the storage
+            # might convert dict keys to strings.
+            table = {
+                self.document_id_class(doc_id): doc
+                for doc_id, doc in raw_table.items()
+            }
+    
+            # Perform the table update operation
+            updater(table)
+    
+            # Convert the document IDs back to strings.
+            # This is required as some storages (most notably the JSON file
+            # format) don't support IDs other than strings.
+            stored = {
+                str(doc_id): doc
+                for doc_id, doc in table.items()
+            }
+    
+            # Keep the indexes of this table up to date. This is done here,
+            # after the updater ran but before writing, so a failed write
+            # leaves the indexes describing the stored data (which is what
+            # they are rebuilt from anyway).
+>           self._update_indexes(stored, before, before_ids)
+E           TypeError: Table._update_indexes() takes from 2 to 3 positional arguments but 4 were given
+
+tinydb/table.py:1292: TypeError
+_____________________ test_index_survives_reopen_and_drop ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1080/test_index_survives_reopen_and0')
+
+    def test_index_survives_reopen_and_drop(tmp_path):
+        path = str(tmp_path / 'db.json')
+        db = TinyDB(path)
+>       db.insert_multiple({'k': i % 3} for i in range(30))
+
+hidden_t10_index.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:405: in insert_multiple
+    self._update_table(updater)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Table name='_default', total=0, storage=<tinydb.storages.JSONStorage object at 0xea367112a420>>
+updater = <function Table.insert_multiple.<locals>.updater at 0xea3672d51c60>
+
+    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+        """
+        Perform a table update operation.
+    
+        The storage interface used by TinyDB only allows to read/write the
+        complete database data, but not modifying only portions of it. Thus,
+        to only update portions of the table data, we first perform a read
+        operation, perform the update on the table data and then write
+        the updated data back to the storage.
+    
+        As a further optimization, we don't convert the documents into the
+        document class, as the table data will *not* be returned to the user.
+        """
+    
+        # Inserting a document computes the next document ID *before*
+        # the table update runs, so a failure anywhere in this method
+        # (the updater, or converting and writing back the data) would
+        # leave the cached ID counter out of sync with the actual table
+        # contents. Reset it on any exception so the next insert derives
+        # the ID from the table's actual contents again (see issue #657).
+        try:
+            tables = self._storage.read()
+    
+            if tables is None:
+                # The database is empty
+                tables = {}
+    
+            try:
+                raw_table = tables[self.name]
+            except KeyError:
+                # The table does not exist yet, so it is empty
+                raw_table = {}
+    
+            # Remember what the indexes currently say about every document,
+            # *before* the updater runs. Updaters may modify documents in
+            # place (``update(fields, cond)`` does), so comparing documents
+            # afterwards would miss those changes; comparing against this
+            # snapshot of the indexed values cannot. Only the indexed values
+            # are copied -- not whole documents -- so this stays cheap even
+            # for large tables with many indexes.
+            before = self._index_state()
+    
+            # Remember which document IDs existed before the updater ran, so
+            # the index maintenance below only has to look at the documents
+            # that were added or removed instead of re-resolving every indexed
+            # value on every write (which would make writes O(documents)).
+            before_ids = {path: set(values) for path, values in before.items()}
+    
+            # Convert the document IDs to the document ID class.
+            # This is required as the rest of TinyDB expects the document IDs
+            # to be an instance of ``self.document_id_class`` but the storage
+            # might convert dict keys to strings.
+            table = {
+                self.document_id_class(doc_id): doc
+                for doc_id, doc in raw_table.items()
+            }
+    
+            # Perform the table update operation
+            updater(table)
+    
+            # Convert the document IDs back to strings.
+            # This is required as some storages (most notably the JSON file
+            # format) don't support IDs other than strings.
+            stored = {
+                str(doc_id): doc
+                for doc_id, doc in table.items()
+            }
+    
+            # Keep the indexes of this table up to date. This is done here,
+            # after the updater ran but before writing, so a failed write
+            # leaves the indexes describing the stored data (which is what
+            # they are rebuilt from anyway).
+>           self._update_indexes(stored, before, before_ids)
+E           TypeError: Table._update_indexes() takes from 2 to 3 positional arguments but 4 were given
+
+tinydb/table.py:1292: TypeError
+____________________ test_other_tables_and_unindexed_fields ____________________
+
+    def test_other_tables_and_unindexed_fields():
+        db = TinyDB(storage=MemoryStorage)
+        t = db.table('people')
+        t.create_index('name')
+>       t.insert_multiple([{'name': 'Tom', 'age': 30}, {'name': 'Sarah', 'age': 30}])
+
+hidden_t10_index.py:123: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:405: in insert_multiple
+    self._update_table(updater)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Table name='people', total=0, storage=<tinydb.storages.MemoryStorage object at 0xea36711574a0>>
+updater = <function Table.insert_multiple.<locals>.updater at 0xea3672d52200>
+
+    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+        """
+        Perform a table update operation.
+    
+        The storage interface used by TinyDB only allows to read/write the
+        complete database data, but not modifying only portions of it. Thus,
+        to only update portions of the table data, we first perform a read
+        operation, perform the update on the table data and then write
+        the updated data back to the storage.
+    
+        As a further optimization, we don't convert the documents into the
+        document class, as the table data will *not* be returned to the user.
+        """
+    
+        # Inserting a document computes the next document ID *before*
+        # the table update runs, so a failure anywhere in this method
+        # (the updater, or converting and writing back the data) would
+        # leave the cached ID counter out of sync with the actual table
+        # contents. Reset it on any exception so the next insert derives
+        # the ID from the table's actual contents again (see issue #657).
+        try:
+            tables = self._storage.read()
+    
+            if tables is None:
+                # The database is empty
+                tables = {}
+    
+            try:
+                raw_table = tables[self.name]
+            except KeyError:
+                # The table does not exist yet, so it is empty
+                raw_table = {}
+    
+            # Remember what the indexes currently say about every document,
+            # *before* the updater runs. Updaters may modify documents in
+            # place (``update(fields, cond)`` does), so comparing documents
+            # afterwards would miss those changes; comparing against this
+            # snapshot of the indexed values cannot. Only the indexed values
+            # are copied -- not whole documents -- so this stays cheap even
+            # for large tables with many indexes.
+            before = self._index_state()
+    
+            # Remember which document IDs existed before the updater ran, so
+            # the index maintenance below only has to look at the documents
+            # that were added or removed instead of re-resolving every indexed
+            # value on every write (which would make writes O(documents)).
+            before_ids = {path: set(values) for path, values in before.items()}
+    
+            # Convert the document IDs to the document ID class.
+            # This is required as the rest of TinyDB expects the document IDs
+            # to be an instance of ``self.document_id_class`` but the storage
+            # might convert dict keys to strings.
+            table = {
+                self.document_id_class(doc_id): doc
+                for doc_id, doc in raw_table.items()
+            }
+    
+            # Perform the table update operation
+            updater(table)
+    
+            # Convert the document IDs back to strings.
+            # This is required as some storages (most notably the JSON file
+            # format) don't support IDs other than strings.
+            stored = {
+                str(doc_id): doc
+                for doc_id, doc in table.items()
+            }
+    
+            # Keep the indexes of this table up to date. This is done here,
+            # after the updater ran but before writing, so a failed write
+            # leaves the indexes describing the stored data (which is what
+            # they are rebuilt from anyway).
+>           self._update_indexes(stored, before, before_ids)
+E           TypeError: Table._update_indexes() takes from 2 to 3 positional arguments but 4 were given
+
+tinydb/table.py:1292: TypeError
+=========================== short test summary info ============================
+FAILED hidden_t10_index.py::test_lookups_use_the_index - TypeError: Table._up...
+FAILED hidden_t10_index.py::test_still_fast_with_writes_in_between - TypeErro...
+FAILED hidden_t10_index.py::test_results_match_a_scan_through_every_write - T...
+FAILED hidden_t10_index.py::test_index_survives_reopen_and_drop - TypeError: ...
+FAILED hidden_t10_index.py::test_other_tables_and_unindexed_fields - TypeErro...

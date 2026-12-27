@@ -1,0 +1,26 @@
+{
+ "steps": 66,
+ "calls": {
+  "Bash": 54,
+  "Read": 6,
+  "Edit": 6
+ },
+ "tool_errors": 3,
+ "errors_by_tool": {
+  "Bash": 3
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n4,6c4,6\n< subtotal        $2.75\n< tax             $0.22\n< total           $2.97\n---\n> subtotal     $2.75\n> tax          $0.22\n> total        $2.97"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n4,6c4,6\n< subtotal        $2.75\n< tax             $0.22\n< total           $2.97\n---\n> subtotal         $2.75\n> tax              $0.22\n> total            $2.97"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n4,6c4,6\n< subtotal        $2.75\n< tax             $0.22\n< total           $2.97\n---\n> subtotal       $2.75\n> tax            $0.22\n> total          $2.97"
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..25aec0f 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import re
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -20,6 +21,76 @@ from .utils import LRUCache
+ __all__ = ('Document', 'Table')
+ 
+ 
++def _normalize_index_field(field: Any) -> tuple[str, ...]:
++    """
++    Normalize an index field specification into a path tuple.
++
++    Accepts a single field name or a list/tuple of names describing a nested
++    path (e.g. ``('address', 'city')``).
++    """
++    if isinstance(field, str):
++        return (field,)
++    if isinstance(field, (list, tuple)):
++        parts = tuple(field)
++        if not parts:
++            raise ValueError('Index field must not be empty')
++        if any(not isinstance(part, str) for part in parts):
++            raise ValueError(
++                'Index field path must consist of string names only'
++            )
++        return parts
++
++    raise ValueError(
++        'Index field must be a string or a list/tuple of strings'
++    )
++
++
++def _extract_value(doc: Mapping, path: tuple[str, ...]) -> Any:
++    """
++    Resolve a (string-only) field path in a document.
++
++    Returns ``(found, value)``. ``found`` is ``False`` when the path cannot
++    be resolved -- mirroring how queries treat missing fields (they never
++    match), so such documents must not end up in an index bucket.
++    """
++    value: Any = doc
++    for part in path:
++        try:
++            value = value[part]
++        except (KeyError, IndexError, TypeError):
++            return False, None
++    return True, value
++
++
++def _extract_index_plan(hashval: Any) -> Optional[tuple]:
++    """
++    Analyze a query's hash structure for index-acceleratable equality clauses.
++
++    Returns ``(clause_path, clause_rhs, remaining_hash_or_None)`` when the
++    query is an equality on some path (alone or combined with other
++    conditions via ``&``), or ``None`` if no equality clause can be found.
++    """
++    if not isinstance(hashval, tuple):
++        return None
++
++    # A bare equality clause: ('==', path, frozen_rhs)
++    if len(hashval) == 3 and hashval[0] == '==' and isinstance(hashval[1], tuple):
++        return hashval[1], hashval[2], None
++
++    # An AND combination: ('and', frozenset([...])) possibly nested. We
++    # search the clause tree for an equality on any path; the remaining
++    # clauses are then re-evaluated on the index candidates as usual.
++    if len(hashval) == 2 and hashval[0] == 'and' and isinstance(hashval[1], frozenset):
++        for sub in hashval[1]:
++            plan = _extract_index_plan(sub)
++            if plan is not None:
++                return plan
++        return None
++
++    # Some other clause (or an OR/NOT combination): no indexable equality
++    return None
++
++
+ class Document(dict):
+     """
+     A document stored in the database.

@@ -1,0 +1,1 @@
+This is a vendored copy of TinyDB, https://github.com/msiemens/tinydb at commit 378f4af53c4f02fa70228fc21e2658fc2ec7c2db (MIT License, see LICENSE). Only tinydb/, tests/, LICENSE and README.rst are kept; pytest.ini is simplified.

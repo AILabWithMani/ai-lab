@@ -1,0 +1,108 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..0ecc534 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -114,6 +114,76 @@ class Table:
+         if persist_empty and not self._read_table():
+             self._update_table(lambda table: table.clear())
+ 
++    def _insert_document(self, doc_id, document: Mapping,
++                         updater: Callable[[dict], None]):
++        """
++        Insert a single document with the given ID into the table.
++
++        This is the performance-critical path of :meth:`insert`, so it avoids
++        rebuilding the whole table on every call. When the document ID class
++        round-trips through ``str`` (the default ``int`` does), the raw
++        storage-side table is mutated in place, which makes a single insert
++        O(1) instead of O(n). For any other document ID class we fall back to
++        :meth:`_update_table`, which converts all keys.
++
++        :param doc_id: the document ID to insert under
++        :param document: the document to insert
++        :param updater: fallback updater for :meth:`_update_table`, receives
++                        the fully converted table
++        """
++
++        # Resetting the cached next ID on failure is handled inside
++        # ``_update_table`` and here, see issue #657.
++        try:
++            tables = self._storage.read()
++
++            if tables is None:
++                # The database is empty
++                tables = {}
++
++            try:
++                raw_table = tables[self.name]
++            except KeyError:
++                # The table does not exist yet, so create it
++                raw_table = {}
++                tables[self.name] = raw_table
++
++            str_id = str(doc_id)
++
++            if self.document_id_class(str_id) == doc_id:
++                # The document ID class round-trips through ``str``, so the
++                # storage-side string key identifies the same document as the
++                # converted key. Mutate the raw table in place instead of
++                # rebuilding it.
++                if str_id in raw_table:
++                    raise ValueError(f'Document with ID {str(doc_id)} '
++                                     f'already exists')
++
++                raw_table[str_id] = dict(document)
++            else:
++                # Non-round-tripping document ID class (e.g. one that parses
++                # keys from a different representation): fall back to the
++                # general update path which converts all keys.
++                table = {
++                    self.document_id_class(key): doc
++                    for key, doc in raw_table.items()
++                }
++                updater(table)
++
++                tables[self.name] = {
++                    str(key): doc
++                    for key, doc in table.items()
++                }
++
++            # Write the (possibly mutated) data back to the storage
++            self._storage.write(tables)
++        except BaseException:
++            self._next_id = None
++            raise
++
++        # Clear the query cache, as the table contents have changed
++        self.clear_cache()
++
+     def __repr__(self):
+         args = [
+             'name={!r}'.format(self.name),
+@@ -161,7 +231,15 @@ class Table:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
+-        # Now, we update the table and add the document
++        # Now, we update the table and add the document.
++        #
++        # Fast path: instead of rebuilding the whole table (which costs O(n)
++        # time per insert), we mutate the raw table dict in place. The storage
++        # always keys documents by their string ID, so a duplicate check via
++        # ``str(doc_id)`` is equivalent to checking against the converted
++        # table, and the write-back only has to store the same (now mutated)
++        # tables dict. This keeps a single insert at O(1) regardless of how
++        # many documents the table already contains.
+         def updater(table: dict):
+             if doc_id in table:
+                 raise ValueError(f'Document with ID {str(doc_id)} '
+@@ -172,8 +250,7 @@ class Table:
+             # implemented the ``Mapping`` interface
+             table[doc_id] = dict(document)
+ 
+-        # See below for details on ``Table._update``
+-        self._update_table(updater)
++        self._insert_document(doc_id, document, updater)
+ 
+         return doc_id
+ 

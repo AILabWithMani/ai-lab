@@ -1,0 +1,13 @@
+{
+ "steps": 38,
+ "calls": {
+  "Bash": 14,
+  "Read": 6,
+  "WebFetch": 4,
+  "WebSearch": 1,
+  "Edit": 13
+ },
+ "tool_errors": 0,
+ "errors_by_tool": {},
+ "errors": []
+}

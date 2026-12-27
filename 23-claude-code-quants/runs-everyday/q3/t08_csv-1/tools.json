@@ -1,0 +1,31 @@
+{
+ "steps": 16,
+ "calls": {
+  "Bash": 6,
+  "Read": 6,
+  "Write": 1,
+  "Edit": 3
+ },
+ "tool_errors": 4,
+ "errors_by_tool": {
+  "Bash": 4
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 2, in <module>\nModuleNotFoundError: No module named 'tinyshop'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 4, in <module>\n  File \"/tmp/ailab23-q3-t08_csv-1-ccs67rgj/repo/tinyshop/files.py\", line 27, in load_cart\n    raise ValueError(\nValueError: /tmp/cart_test.csv:2: quantity must be an integer, got 'qty'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 4, in <module>\n  File \"/tmp/ailab23-q3-t08_csv-1-ccs67rgj/repo/tinyshop/files.py\", line 29, in load_cart\n    raise ValueError(\nValueError: /tmp/cart_test.csv:2: quantity must be an integer, got 'qty'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n{'apple': 3, 'bread': 1, 'milk': 2}\nraised: /tmp/tmp2z3m649d.csv:1: expected 'item,qty', got 'nope\\n'\nraised: /tmp/tmpexznzz9r.csv:1: quantity must be an integer, got 'abc'\nOK\n.F                                                                       [100%]\n================================"
+  }
+ ]
+}

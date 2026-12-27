@@ -1,0 +1,138 @@
+diff --git a/tests/test_middlewares.py b/tests/test_middlewares.py
+index acef565..3873863 100644
+--- a/tests/test_middlewares.py
++++ b/tests/test_middlewares.py
+@@ -121,3 +121,20 @@ def test_caching_rejects_use_after_close(tmpdir):
+ 
+     with TinyDB(path, storage=CachingMiddleware(JSONStorage)) as reopened:
+         assert reopened.all() == [{'key': 'value'}]
++
++
++def test_caching_failed_flush_keeps_previous_cache():
++    class FailingStorage(MemoryStorage):
++        def write(self, data):
++            raise OSError('disk full')
++
++    storage = CachingMiddleware(FailingStorage)()
++    storage.WRITE_CACHE_SIZE = 2
++
++    storage.write({'a': 1})
++
++    with pytest.raises(OSError):
++        storage.write({'a': 2})
++
++    assert storage.read() == {'a': 1}
++    assert storage._cache_modified_count == 1
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..571cf1c 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -981,3 +981,35 @@ def test_lambda_query():
+     query.is_cacheable = lambda: False
+     assert db.search(query) == [{'foo': 'bar'}]
+     assert not db._query_cache
++
++
++@pytest.mark.parametrize('storage', ['memory', 'json', 'caching'])
++def test_failed_update_leaves_data_unchanged(storage, tmp_path):
++    if storage == 'memory':
++        db = TinyDB(storage=MemoryStorage)
++    elif storage == 'json':
++        db = TinyDB(tmp_path / 'db.json', storage=JSONStorage)
++    else:
++        db = TinyDB(tmp_path / 'db.json',
++                    storage=CachingMiddleware(JSONStorage))
++
++    db.insert_multiple([
++        {'active': True, 'visits': 1, 'tags': ['a']},
++        {'active': True},
++        {'active': True, 'visits': 5, 'tags': ['c']},
++    ])
++    before = [dict(doc) for doc in db.all()]
++
++    def bump(doc):
++        doc['tags'].append('x')
++        doc['visits'] += 1
++
++    with pytest.raises(KeyError):
++        db.update(bump, where('active') == True)  # noqa: E712
++
++    assert [dict(doc) for doc in db.all()] == before
++
++    with pytest.raises(KeyError):
++        db.update_multiple([(bump, where('active') == True)])  # noqa: E712
++
++    assert [dict(doc) for doc in db.all()] == before
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..2c7ac39 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -109,13 +109,19 @@ class CachingMiddleware(Middleware):
+         if self._closed:
+             raise ValueError('I/O operation on closed storage')
+ 
+-        # Store data in cache
++        # Store data in cache, remembering the previous state so a failed
++        # flush doesn't leave the rejected data in the cache
++        old_cache, old_count = self.cache, self._cache_modified_count
+         self.cache = data
+         self._cache_modified_count += 1
+ 
+         # Check if we need to flush the cache
+         if self._cache_modified_count >= self.WRITE_CACHE_SIZE:
+-            self.flush()
++            try:
++                self.flush()
++            except BaseException:
++                self.cache, self._cache_modified_count = old_cache, old_count
++                raise
+ 
+     def flush(self):
+         """
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..c5be052 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,6 +4,7 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from copy import deepcopy
+ from typing import (
+     Any,
+     NoReturn,
+@@ -878,8 +879,14 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            #
++            # The documents are deep-copied because storages like
++            # ``MemoryStorage`` or ``CachingMiddleware`` hand out their live
++            # data. The updater modifies documents in place, so without the
++            # copy an updater that raises halfway through would leave the
++            # documents it already processed modified in the storage.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): deepcopy(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 
+@@ -889,9 +896,15 @@ class Table:
+             # Convert the document IDs back to strings.
+             # This is required as some storages (most notably the JSON file
+             # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
++            # Build a new top-level dict instead of assigning into
++            # ``tables``, which may be the storage's live data, so a failing
++            # write doesn't leave the new table behind.
++            tables = {
++                **tables,
++                self.name: {
++                    str(doc_id): doc
++                    for doc_id, doc in table.items()
++                },
+             }
+ 
+             # Write the newly updated data back to the storage

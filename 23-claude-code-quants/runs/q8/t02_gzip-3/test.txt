@@ -1,0 +1,196 @@
+FF.F.FFF                                                                 [100%]
+=================================== FAILURES ===================================
+____________________ test_gz_path_is_compressed_and_reloads ____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-718/test_gz_path_is_compressed_and0')
+
+    def test_gz_path_is_compressed_and_reloads(tmp_path):
+        path = tmp_path / 'data.json.gz'
+        db = TinyDB(str(path))
+>       db.insert({'name': 'Tom', 'city': 'Zürich'})
+
+hidden_t02_gzip.py:17: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:176: in insert
+    self._update_table(updater)
+tinydb/table.py:898: in _update_table
+    self._storage.write(tables)
+tinydb/storages.py:246: in write
+    self._handle.write(serialized)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <gzip _io.BufferedRandom name='/tmp/pytest-of-mani/pytest-718/test_gz_path_is_compressed_and0/data.json.gz' 0xe1dddf6d52a0>
+data = b'{"_default": {"1": {"name": "Tom", "city": "Z\\u00fcrich"}}}'
+
+    def write(self,data):
+        self._check_not_closed()
+        if self.mode != WRITE:
+            import errno
+>           raise OSError(errno.EBADF, "write() on read-only GzipFile object")
+E           OSError: [Errno 9] write() on read-only GzipFile object
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py:309: OSError
+___________________________ test_pathlib_path_works ____________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-718/test_pathlib_path_works0')
+
+    def test_pathlib_path_works(tmp_path):
+        path = tmp_path / 'p.gz'
+        db = TinyDB(path)
+>       db.insert({'a': 1})
+
+hidden_t02_gzip.py:35: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:176: in insert
+    self._update_table(updater)
+tinydb/table.py:898: in _update_table
+    self._storage.write(tables)
+tinydb/storages.py:246: in write
+    self._handle.write(serialized)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <gzip _io.BufferedRandom name='/tmp/pytest-of-mani/pytest-718/test_pathlib_path_works0/p.gz' 0xe1dddf5d80d0>
+data = b'{"_default": {"1": {"a": 1}}}'
+
+    def write(self,data):
+        self._check_not_closed()
+        if self.mode != WRITE:
+            import errno
+>           raise OSError(errno.EBADF, "write() on read-only GzipFile object")
+E           OSError: [Errno 9] write() on read-only GzipFile object
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py:309: OSError
+__________________________ test_explicit_storage_wins __________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-718/test_explicit_storage_wins0')
+
+    def test_explicit_storage_wins(tmp_path):
+        from tinydb import GzipJSONStorage as A
+        from tinydb.storages import GzipJSONStorage as B
+        assert A is B
+        gz = tmp_path / 'no-suffix.db'
+        db = TinyDB(str(gz), storage=A)
+>       db.insert({'a': 1})
+
+hidden_t02_gzip.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:176: in insert
+    self._update_table(updater)
+tinydb/table.py:898: in _update_table
+    self._storage.write(tables)
+tinydb/storages.py:246: in write
+    self._handle.write(serialized)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <gzip _io.BufferedRandom name='/tmp/pytest-of-mani/pytest-718/test_explicit_storage_wins0/no-suffix.db' 0xe1dddf6d5330>
+data = b'{"_default": {"1": {"a": 1}}}'
+
+    def write(self,data):
+        self._check_not_closed()
+        if self.mode != WRITE:
+            import errno
+>           raise OSError(errno.EBADF, "write() on read-only GzipFile object")
+E           OSError: [Errno 9] write() on read-only GzipFile object
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py:309: OSError
+_________________________ test_shrinks_after_truncate __________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-718/test_shrinks_after_truncate0')
+
+    def test_shrinks_after_truncate(tmp_path):
+        path = tmp_path / 'big.json.gz'
+        db = TinyDB(str(path))
+>       db.insert_multiple({'i': i, 'pad': 'x' * 50} for i in range(500))
+
+hidden_t02_gzip.py:79: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:232: in insert_multiple
+    self._update_table(updater)
+tinydb/table.py:898: in _update_table
+    self._storage.write(tables)
+tinydb/storages.py:246: in write
+    self._handle.write(serialized)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <gzip _io.BufferedRandom name='/tmp/pytest-of-mani/pytest-718/test_shrinks_after_truncate0/big.json.gz' 0xe1dddf5d9240>
+data = b'{"_default": {"1": {"i": 0, "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "2": {"i": 1, "pad": "xxxx...xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "500": {"i": 499, "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}}'
+
+    def write(self,data):
+        self._check_not_closed()
+        if self.mode != WRITE:
+            import errno
+>           raise OSError(errno.EBADF, "write() on read-only GzipFile object")
+E           OSError: [Errno 9] write() on read-only GzipFile object
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py:309: OSError
+______________________ test_caching_middleware_and_kwargs ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-718/test_caching_middleware_and_kw0')
+
+    def test_caching_middleware_and_kwargs(tmp_path):
+        from tinydb import GzipJSONStorage
+        path = tmp_path / 'c.json.gz'
+        db = TinyDB(str(path), storage=CachingMiddleware(GzipJSONStorage), indent=2)
+        db.insert({'a': 1})
+>       db.close()
+
+hidden_t02_gzip.py:93: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/database.py:248: in close
+    self.storage.close()
+tinydb/middlewares.py:137: in close
+    self.flush()
+tinydb/middlewares.py:129: in flush
+    self.storage.write(self.cache)
+tinydb/storages.py:246: in write
+    self._handle.write(serialized)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <gzip _io.BufferedRandom name='/tmp/pytest-of-mani/pytest-718/test_caching_middleware_and_kw0/c.json.gz' 0xe1dddf5c7b80>
+data = b'{\n  "_default": {\n    "1": {\n      "a": 1\n    }\n  }\n}'
+
+    def write(self,data):
+        self._check_not_closed()
+        if self.mode != WRITE:
+            import errno
+>           raise OSError(errno.EBADF, "write() on read-only GzipFile object")
+E           OSError: [Errno 9] write() on read-only GzipFile object
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py:309: OSError
+________________________________ test_read_only ________________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-718/test_read_only0')
+
+    def test_read_only(tmp_path):
+        path = tmp_path / 'ro.json.gz'
+        db = TinyDB(str(path))
+>       db.insert({'a': 1})
+
+hidden_t02_gzip.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:176: in insert
+    self._update_table(updater)
+tinydb/table.py:898: in _update_table
+    self._storage.write(tables)
+tinydb/storages.py:246: in write
+    self._handle.write(serialized)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <gzip _io.BufferedRandom name='/tmp/pytest-of-mani/pytest-718/test_read_only0/ro.json.gz' 0xe1dddf5c72e0>
+data = b'{"_default": {"1": {"a": 1}}}'
+
+    def write(self,data):
+        self._check_not_closed()
+        if self.mode != WRITE:
+            import errno
+>           raise OSError(errno.EBADF, "write() on read-only GzipFile object")
+E           OSError: [Errno 9] write() on read-only GzipFile object
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py:309: OSError
+=========================== short test summary info ============================
+FAILED hidden_t02_gzip.py::test_gz_path_is_compressed_and_reloads - OSError: ...
+FAILED hidden_t02_gzip.py::test_pathlib_path_works - OSError: [Errno 9] write...
+FAILED hidden_t02_gzip.py::test_explicit_storage_wins - OSError: [Errno 9] wr...
+FAILED hidden_t02_gzip.py::test_shrinks_after_truncate - OSError: [Errno 9] w...
+FAILED hidden_t02_gzip.py::test_caching_middleware_and_kwargs - OSError: [Err...
+FAILED hidden_t02_gzip.py::test_read_only - OSError: [Errno 9] write() on rea...

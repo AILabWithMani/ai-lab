@@ -1,0 +1,34 @@
+{
+ "steps": 56,
+ "calls": {
+  "Bash": 30,
+  "Read": 17,
+  "Edit": 9
+ },
+ "tool_errors": 5,
+ "errors_by_tool": {
+  "Bash": 5
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/bench_insert.py\", line 2, in <module>\n    from tinydb import TinyDB, where\nModuleNotFoundError: No module named 'tinydb'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/bench_insert.py\", line 2, in <module>\n    from tinydb import TinyDB, where\nModuleNotFoundError: No module named 'tinydb'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n4000 inserts: 0.033s (8.3 \u00b5s/insert)\n8000 inserts: 0.061s (7.6 \u00b5s/insert)\n16000 inserts: 0.179s (11.2 \u00b5s/insert)\nTraceback (most recent call last):\n  File \"/tmp/bench_insert.py\", line 20, in <module>\n    assert db.get(doc_id=28000)['count'] == 27999\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n4000 inserts: 0.025s (6.2 \u00b5s/insert)\n8000 inserts: 0.056s (7.1 \u00b5s/insert)\n16000 inserts: 0.138s (8.6 \u00b5s/insert)\nduplicate raises: 'Document with ID 5 already exists'\nnext id after duplicate attempt: 6\nnext id after explicit doc_id=100: 101\nTraceback (most recent call last):\n  File \"/tmp/"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n4000 inserts: 0.024s (5.9 \u00b5s/insert)\n8000 inserts: 0.054s (6.8 \u00b5s/insert)\n16000 inserts: 0.131s (8.2 \u00b5s/insert)\nduplicate raises: 'Document with ID 5 already exists'\nnext id after duplicate attempt: 6\nnext id after explicit doc_id=100: 101\nTraceback (most recent call last):\n  File \"/tmp/"
+  }
+ ]
+}

@@ -1,0 +1,58 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..264bb64 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -297,6 +297,53 @@ class Table:
+ 
+         return docs
+ 
++    def find(
++        self,
++        cond: Optional[QueryLike] = None,
++        *,
++        sort: Union[str, Callable[[Mapping], Any], None] = None,
++        reverse: bool = False,
++        limit: Optional[int] = None,
++        offset: int = 0,
++    ) -> list[Document]:
++        """
++        Search, sort and page in one call.
++
++        :param cond: which documents to return (all if ``None``)
++        :param sort: a field name (``'a.b'`` for nested fields) or a function
++                     of the document; documents missing the field come last
++        :param reverse: sort descending
++        :param limit: return at most this many documents
++        :param offset: skip this many documents first
++        """
++        if offset < 0 or (limit is not None and limit < 0):
++            raise ValueError('offset and limit must not be negative')
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        if sort is not None:
++            if callable(sort):
++                docs = sorted(docs, key=sort, reverse=reverse)
++            else:
++                path = sort.split('.')
++                missing = object()
++
++                def value(doc):
++                    for part in path:
++                        if not isinstance(doc, Mapping) or part not in doc:
++                            return missing
++                        doc = doc[part]
++                    return doc
++
++                keyed = [(value(d), d) for d in docs]
++                present = [p for p in keyed if p[0] is not missing]
++                present.sort(key=lambda p: p[0], reverse=reverse)
++                docs = [d for _, d in present] + \
++                       [d for v, d in keyed if v is missing]
++
++        end = None if limit is None else offset + limit
++        return docs[offset:end]
++
+     @overload
+     def get(self) -> NoReturn: ...
+ 

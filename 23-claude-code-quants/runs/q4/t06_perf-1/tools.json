@@ -1,0 +1,27 @@
+{
+ "steps": 90,
+ "calls": {
+  "Bash": 51,
+  "Read": 29,
+  "Edit": 9,
+  "Write": 1
+ },
+ "tool_errors": 3,
+ "errors_by_tool": {
+  "Bash": 3
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 6, in <module>\n  File \"/tmp/ailab23-q4-t06_perf-1-6xx70z62/repo/tinydb/database.py\", line 95, in __init__\n    self._storage: Storage = storage(*args, **kwargs)\n                             ^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: 'Mem"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/ailab23-q4-t06_perf-1-6xx70z62/bench_insert.py\", line 29, in <module>\n    bench(100)\n  File \"/tmp/ailab23-q4-t06_perf-1-6xx70z62/bench_insert.py\", line 20, in bench\n    db.insert({'i': i, 'data': 'x' * 20})\n  File \"/tmp/ailab23-q4-t06_perf-"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 128\nn=  2000: 0.014s  (7.1 us/insert)\nn=  4000: 0.031s  (7.9 us/insert)\nn=  8000: 0.122s  (15.3 us/insert)\nplain MemoryStorage:\nn=  2000: 0.008s  (3.9 us/insert)\nn=  4000: 0.031s  (7.7 us/insert)\nn=  8000: 0.121s  (15.2 us/insert)\nfatal: not a git repository (or any of the parent directori"
+  }
+ ]
+}

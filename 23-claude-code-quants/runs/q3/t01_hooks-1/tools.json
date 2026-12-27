@@ -1,0 +1,39 @@
+{
+ "steps": 58,
+ "calls": {
+  "Bash": 26,
+  "Read": 12,
+  "Edit": 19,
+  "Write": 1
+ },
+ "tool_errors": 6,
+ "errors_by_tool": {
+  "Edit": 6
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             table[doc_id] = dict(document)\n\n        # See be"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             table[doc_id] = dict(document)\n\n        # See be"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             # Perform the remove operation\n            self."
+  }
+ ]
+}

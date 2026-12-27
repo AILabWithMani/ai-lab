@@ -1,0 +1,104 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..86f7e2a 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -418,6 +418,73 @@ def test_update_ids_mixed(db: TinyDB):
+     assert db.count(where('int') == 1) == 2
+ 
+ 
++def test_update_transform_failure_leaves_data_untouched(db: TinyDB):
++    # When a transform raises part-way through the update, the data must be
++    # left exactly as it was - no partial increments may survive. Storages
++    # that return their live internal state from ``read()`` (e.g.
++    # ``MemoryStorage``, and ``CachingMiddleware`` wrapping them) used to
++    # get corrupted because the updater mutated documents in place, which
++    # later got persisted on flush/close.
++    def increment(field):
++        def transform(el):
++            el[field] += 1
++
++        return transform
++
++    db.update(increment('int'), where('char') == 'a')
++    before = db.all()
++
++    with pytest.raises(KeyError):
++        db.update(increment('missing'), where('char') == 'a')
++
++    assert db.all() == before
++
++    # A successful update after the failure applies cleanly (no double
++    # increments from the failed run)
++    db.update(increment('int'))
++
++    assert sorted(doc['int'] for doc in db.all()) == [2, 2, 3]
++
++
++def test_update_transform_failure_with_caching_middleware():
++    # The user-visible scenario: CachingMiddleware defers writes to disk, so
++    # a failed update must not corrupt the cached state that later gets
++    # flushed. The failed run leaves counts untouched; after fixing the
++    # missing field and re-running, every document is incremented exactly
++    # once (not twice).
++    db = TinyDB(storage=CachingMiddleware(MemoryStorage))
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 10},
++        {'name': 'bob', 'active': True, 'visits': 20},
++        {'name': 'carol', 'active': True},  # no 'visits' field -> KeyError
++    ])
++
++    def increment(field):
++        def transform(el):
++            el[field] += 1
++
++        return transform
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)  # noqa
++
++    assert db.all() == [
++        {'name': 'alice', 'active': True, 'visits': 10},
++        {'name': 'bob', 'active': True, 'visits': 20},
++        {'name': 'carol', 'active': True},
++    ]
++
++    # Fix the missing field and re-run the update, as the user did
++    db.update(lambda doc: doc.setdefault('visits', 0), where('name') == 'carol')
++    db.update(increment('visits'), where('active') == True)  # noqa
++
++    assert sorted((doc['name'], doc['visits']) for doc in db.all()) == [
++        ('alice', 11),
++        ('bob', 21),
++        ('carol', 1),
++    ]
++
++
+ def test_doc_id_missing_consistency(db: TinyDB):
+     # ``get``, ``update`` and ``remove`` must all behave consistently when
+     # given an ID that does not exist (see #591). None of them should raise.
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..9ef3344 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -883,10 +883,19 @@ class Table:
+                 for doc_id, doc in raw_table.items()
+             }
+ 
+-            # Perform the table update operation
++            # Perform the table update operation on a copy of the documents,
++            # so that an updater raising part-way through leaves the data
++            # exactly as it was. Some storages (notably ``CachingMiddleware``)
++            # return their live internal state from ``read()``, so mutating
++            # the documents in place would corrupt that state even though
++            # ``write()`` is never reached, and a later flush/close would
++            # persist the partial update.
++            table = {doc_id: dict(doc) for doc_id, doc in table.items()}
++
+             updater(table)
+ 
+-            # Convert the document IDs back to strings.
++            # Only after the updater completed successfully do we touch the
++            # storage data. Convert the document IDs back to strings.
+             # This is required as some storages (most notably the JSON file
+             # format) don't support IDs other than strings.
+             tables[self.name] = {

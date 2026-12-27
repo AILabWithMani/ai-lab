@@ -1,0 +1,87 @@
+..F...                                                                   [100%]
+=================================== FAILURES ===================================
+______________________ test_ids_and_query_cache_unchanged ______________________
+
+    def test_ids_and_query_cache_unchanged():
+        db = TinyDB(storage=MemoryStorage)
+        q = Query().k == 1
+        assert db.insert({'k': 1}) == 1
+        assert len(db.search(q)) == 1          # now cached
+        assert db.insert({'k': 1}) == 2
+        assert len(db.search(q)) == 2          # cache must see the new document
+        assert db.count(q) == 2
+        assert db.insert(Document({'k': 2}, doc_id=10)) == 10
+        assert db.insert({'k': 3}) == 11
+        with pytest.raises(ValueError):
+            db.insert(Document({'k': 9}, doc_id=2))
+        assert db.get(doc_id=2) == {'k': 1}
+        with pytest.raises(ValueError):
+            db.insert(['not', 'a', 'mapping'])
+        assert db.insert({'k': 4}) == 12
+        db.remove(doc_ids=[12])
+        assert db.insert({'k': 5}) == 13
+        db.truncate()
+>       assert db.insert({'k': 6}) == 1
+               ^^^^^^^^^^^^^^^^^^^
+
+hidden_t06_perf.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:178: in insert
+    if self._try_cache_insert(doc_id, document):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Table name='_default', total=0, storage=<tinydb.storages.MemoryStorage object at 0xfa3c6a6a92b0>>
+doc_id = 1, document = {'k': 6}
+
+    def _try_cache_insert(self, doc_id: int, document: Mapping) -> bool:
+        """
+        Try to insert a document via the incremental cache in O(1).
+    
+        Returns ``True`` if the document was inserted, ``False`` if the
+        caller should fall back to :meth:`_update_table`. Only used when
+        this table owns its storage (see ``Table.__init__``).
+        """
+    
+        if not self._owns_storage:
+            return False
+    
+        # Populate the cache lazily on first use. We only trust a storage's
+        # ``read()`` result as our own mirror if it hands out its live data
+        # (so later external mutations stay visible), which is the case for
+        # ``CachingMiddleware`` and ``MemoryStorage``. Storages that return
+        # fresh copies (e.g. ``JSONStorage``) are not cacheable here, as we
+        # could not detect writes made behind our back.
+        if self._cache_table is None:
+            storage = self._storage
+    
+            # ``Middleware.__getattr__`` forwards unknown attributes to the
+            # wrapped storage, so unwrap one level of middleware chain
+            inner = getattr(storage, 'storage', None)
+            while isinstance(inner, Middleware):
+                storage = inner
+                inner = getattr(storage, 'storage', None)
+    
+            if not isinstance(storage, (CachingMiddleware, MemoryStorage)):
+                # Not a storage that returns live data; bail out
+                return False
+    
+            tables = self._storage.read()
+    
+            if tables is None:
+                tables = {}
+    
+            self._cache_tables = tables
+            self._cache_table = tables.setdefault(self.name, {})
+    
+        table = self._cache_table
+    
+        # Duplicate check: the storage-level keys are strings, but document
+        # IDs may be of another class, so compare both representations.
+        if str(doc_id) in table or doc_id in table:
+>           raise ValueError(f'Document with ID {str(doc_id)} already exists')
+E           ValueError: Document with ID 1 already exists
+
+tinydb/table.py:906: ValueError
+=========================== short test summary info ============================
+FAILED hidden_t06_perf.py::test_ids_and_query_cache_unchanged - ValueError: D...

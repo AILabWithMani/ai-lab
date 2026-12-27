@@ -1,0 +1,45 @@
+diff --git a/tinyshop/cli.py b/tinyshop/cli.py
+index ef545d3..7eb1090 100644
+--- a/tinyshop/cli.py
++++ b/tinyshop/cli.py
+@@ -2,6 +2,7 @@
+ import argparse
+ 
+ from .cart import Cart
++from .prices import calc_tax, price_of
+ 
+ 
+ def parse_items(pairs):
+@@ -12,15 +13,32 @@ def parse_items(pairs):
+     return cart
+ 
+ 
++def print_receipt(cart):
++    sub = round(sum(price_of(i) * q for i, q in cart.items.items()), 2)
++    tax = calc_tax(sub)
++    total = round(sub + tax, 2)
++    for name in sorted(cart.items):
++        qty = cart.items[name]
++        print(f"{name:<10} x{qty}   ${price_of(name) * qty:.2f}")
++    print("-" * 21)
++    print(f"{'subtotal':<16}${sub:.2f}")
++    print(f"{'tax':<16}${tax:.2f}")
++    print(f"{'total':<16}${total:.2f}")
++
++
+ def main(argv=None):
+     p = argparse.ArgumentParser(prog="tinyshop")
+     sub = p.add_subparsers(dest="cmd", required=True)
+     t = sub.add_parser("total", help="print the cart total")
+     t.add_argument("items", nargs="+", help="item=qty")
++    r = sub.add_parser("receipt", help="print an itemised receipt")
++    r.add_argument("items", nargs="+", help="item=qty")
+     args = p.parse_args(argv)
+     cart = parse_items(args.items)
+     if args.cmd == "total":
+         print(f"${cart.total():.2f}")
++    elif args.cmd == "receipt":
++        print_receipt(cart)
+ 
+ 
+ if __name__ == "__main__":

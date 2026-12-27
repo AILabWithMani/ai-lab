@@ -1,0 +1,19 @@
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..59d412b 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -1,4 +1,5 @@
+ """Prices, tax and discount codes."""
++from decimal import Decimal, ROUND_HALF_UP
+ 
+ PRICES = {"apple": 0.50, "bread": 2.25, "milk": 1.20, "coffee": 7.99, "eggs": 3.10}
+ 
+@@ -16,4 +17,7 @@ def calc_tax(amount):
+ 
+ 
+ def discount(amount, rate):
+-    return int(amount * (1 - rate) * 100) / 100
++    cents = (Decimal(str(amount)) * (Decimal(1) - Decimal(str(rate)))).quantize(
++        Decimal("0.01"), rounding=ROUND_HALF_UP
++    )
++    return float(cents)

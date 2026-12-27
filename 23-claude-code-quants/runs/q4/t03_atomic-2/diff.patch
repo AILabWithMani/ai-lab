@@ -1,0 +1,135 @@
+diff --git a/tests/test_operations.py b/tests/test_operations.py
+index 3a6f814..bd3fbc1 100644
+--- a/tests/test_operations.py
++++ b/tests/test_operations.py
+@@ -1,4 +1,8 @@
+-from tinydb import where
++import pytest
++
++from tinydb import TinyDB, where
++from tinydb.middlewares import CachingMiddleware
++from tinydb.storages import MemoryStorage, JSONStorage
+ from tinydb.operations import delete, increment, decrement, add, subtract, set
+ 
+ 
+@@ -35,3 +39,75 @@ def test_increment(db):
+ def test_decrement(db):
+     db.update(decrement('int'), where('char') == 'a')
+     assert db.get(where('char') == 'a')['int'] == 0
++
++
++# The document with the missing field is last, so a non-atomic update has
++# already incremented the other documents when it raises
++USERS = [
++    {'name': 'a', 'active': True, 'visits': 5},
++    {'name': 'b', 'active': True, 'visits': 7},
++    {'name': 'c', 'active': True}
++]
++
++
++def make_db(tmpdir, kind):
++    """Open a database over one of the storages TinyDB ships with."""
++    if kind == 'json':
++        return TinyDB(str(tmpdir.join('db.json')), storage=JSONStorage)
++    if kind == 'cache_json':
++        return TinyDB(str(tmpdir.join('db.json')),
++                      storage=CachingMiddleware(JSONStorage))
++    if kind == 'mem':
++        return TinyDB(storage=MemoryStorage)
++    return TinyDB(storage=CachingMiddleware(MemoryStorage))
++
++
++def stored(db):
++    """The table contents, read back through the storage itself.
++
++    Returns a list of documents in document ID order, so it can be compared
++    against the seed data directly.
++    """
++    if isinstance(db._storage, CachingMiddleware):
++        db._storage.flush()
++        storage = db._storage.storage
++    else:
++        storage = db._storage
++
++    data = storage.read()
++    if data is None:
++        return []
++
++    table = data['_default']
++    return [table[str(doc_id)] for doc_id in sorted(int(k) for k in table)]
++
++
++@pytest.mark.parametrize('kind', ['json', 'cache_json', 'mem', 'cache_mem'])
++def test_update_raising_leaves_data_unchanged(tmpdir, kind):
++    """An update that raises must not touch the stored data.
++
++    The operations in this module mutate a document in place, so an updater
++    that raises part-way through would leave the documents it already processed
++    modified inside the storage's own data -- which ``MemoryStorage`` and
++    ``CachingMiddleware`` hand out as their live object. The next update then
++    counts those documents twice.
++    """
++    with make_db(tmpdir, kind) as db:
++        db.insert_multiple(USERS)
++
++        # 'c' has no 'visits' field yet, so the increment raises on it -- after
++        # 'a' and 'b' were already incremented in memory
++        with pytest.raises(KeyError):
++            db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++        assert stored(db) == USERS
++
++        # Back-fill the missing field and run the update again: every visit
++        # count must have been incremented exactly once
++        for doc in db.all():
++            if 'visits' not in doc:
++                db.update(set('visits', 0), doc_ids=[doc.doc_id])
++
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++        assert [d['visits'] for d in db.all()] == [6, 8, 1]
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..c7164e0 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,8 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
++
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -853,6 +855,16 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The update is performed atomically: the ``updater`` runs on a deep
++        copy of the table data and the storage is only written once it has
++        completed successfully. If it raises, the stored data is left exactly
++        as it was. This matters because ``Storage.read()`` may hand out its
++        own object instead of a copy (``MemoryStorage`` returns ``self.memory``,
++        ``CachingMiddleware`` returns its cache), so an updater that mutates
++        documents in place -- which all operations in
++        :mod:`tinydb.operations` do -- would otherwise corrupt the stored data
++        even though the update never finished.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -878,8 +890,13 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            #
++            # Deep-copy the documents so the updater can never reach into the
++            # object the storage handed us. Without this, a failure part-way
++            # through would leave already-processed documents mutated inside
++            # the storage's own data.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): copy.deepcopy(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 

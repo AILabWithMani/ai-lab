@@ -1,0 +1,341 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..82fb6c5 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,7 +2,10 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import threading
+ from collections.abc import Iterator
++from contextlib import contextmanager
++from typing import Optional
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -14,7 +17,156 @@ from .utils import with_typehint
+ TableBase: type[Table] = with_typehint(Table)
+ 
+ 
+-class TinyDB(TableBase):
++class _TransactionState:
++    """
++    The state of a single (outermost) transaction.
++
++    One instance is created per ``with db.transaction():`` block that actually
++    starts a new transaction (nested ``transaction()`` calls join the running
++    one instead of creating their own state).
++    """
++
++    def __init__(self, owner: '_TransactionOwner', data: dict) -> None:
++        # The TinyDB instance this transaction belongs to
++        self.owner = owner
++
++        # A copy of the complete database state as it was when the transaction
++        # started. It doubles as (a) the snapshot used for rolling back and
++        # (b) the pending overlay that all reads on the owning thread see.
++        self.data = data
++
++        # ``True`` while the commit write is in progress, so other threads
++        # keep waiting instead of observing a half-written database
++        self.committing = False
++
++    @property
++    def storage(self) -> Storage:
++        return self.owner._storage
++
++
++class _TransactionOwner:
++    """
++    Mixin providing transaction support for :class:`TinyDB`.
++
++    A transaction groups writes across all tables into a single storage write
++    and makes them visible only to the thread that opened them until they are
++    committed. See :meth:`transaction` for details.
++    """
++
++    def __init__(self) -> None:
++        # Guards all transaction bookkeeping (``_tx_local``, ``_tx_lock``,
++        # ``_tx_state``) and serializes storage writes against transactions,
++        # so a committing transaction is never interleaved with another
++        # thread's write.
++        self._tx_lock = threading.RLock()
++
++        # The currently running transaction of the current thread, if any
++        self._tx_local = threading.local()
++
++        # The globally running (outermost) transaction, if any. Only set while
++        # a transaction is open; used by other threads to wait for it.
++        self._tx_state: Optional[_TransactionState] = None
++
++    @property
++    def _tx(self) -> Optional[_TransactionState]:
++        """
++        Get the transaction of the current thread, if one is running.
++        """
++
++        return getattr(self._tx_local, 'state', None)
++
++    @contextmanager
++    def transaction(self):
++        """
++        Group multiple write operations into a single atomic transaction::
++
++            with db.transaction():
++                db.insert({'foo': 'bar'})
++                table.update({'baz': 1}, eids=[1])
++
++        Inside the block:
++
++        - Every read (``search``, ``get``, ``all``, ``len``, ``count``,
++          ``contains``, ``tables``, ...) sees the transaction's own writes.
++        - Nothing reaches the storage until the block ends successfully. Then
++          all changes, across all tables, are written with a single storage
++          write.
++
++        If the block raises an exception, nothing is written and the exception
++        propagates: afterwards the database behaves exactly as if the block had
++        never run - same data, same tables (also after ``drop_table`` or
++        ``truncate`` inside the block), same search results, and later inserts
++        get the same document IDs they would have gotten.
++
++        A ``transaction()`` call inside another one joins the outer
++        transaction: it is a no-op that simply participates in it.
++
++        Transactions belong to the thread that opened them. Other threads do
++        not see uncommitted writes and can keep reading while a transaction is
++        open; their write operations wait until it has committed or rolled
++        back.
++        """
++
++        with self._tx_lock:
++            # Join an outer transaction running on this thread
++            if self._tx is not None:
++                yield
++                return
++
++            # Take a snapshot of the current database state. Reads inside the
++            # block work on this copy; the storage stays untouched until commit.
++            data = self.storage.read() or {}
++            state = _TransactionState(self, data)
++
++            # Remember the transaction for this thread and globally, so other
++            # threads can wait for it to finish before writing.
++            self._tx_local.state = state
++            self._tx_state = state
++
++        try:
++            yield
++        except BaseException:
++            self._rollback(state)
++            raise
++        else:
++            self._commit(state)
++
++    def _commit(self, state: _TransactionState) -> None:
++        """
++        Write the transaction's pending data to the storage in one go.
++
++        Called with ``self._tx_lock`` held by the owning thread. Other threads'
++        writes wait on the same lock, so they can never observe a half-written
++        database or interleave with the commit write.
++        """
++
++        state.committing = True
++        try:
++            state.storage.write(state.data)
++        finally:
++            state.committing = False
++
++    def _rollback(self, state: _TransactionState) -> None:
++        """
++        Undo everything a transaction did to the in-memory database state.
++
++        The storage was never written to, so only the query caches and the
++        cached document ID counters of table instances created during the
++        transaction need to be reset.
++        """
++
++        tables = getattr(self, '_tables', {})
++
++        for table in list(tables.values()):
++            # Drop possibly poisoned cache entries...
++            table.clear_cache()
++
++            # ...and forget cached document ID counters, so IDs are derived
++            # from the (unchanged) storage contents exactly as before.
++            table._next_id = None
++
++
++class TinyDB(_TransactionOwner, TableBase):
+     """
+     The main class of TinyDB.
+ 
+@@ -89,6 +241,8 @@ class TinyDB(TableBase):
+         Create a new instance of TinyDB.
+         """
+ 
++        super().__init__()
++
+         storage = kwargs.pop('storage', self.default_storage_class)
+ 
+         # Prepare the storage
+@@ -108,6 +262,48 @@ class TinyDB(TableBase):
+ 
+         return '<{} {}>'.format(type(self).__name__, ', '.join(args))
+ 
++    def _tx_read(self) -> Optional[dict]:
++        """
++        Read the database state, seeing this thread's transaction data if a
++        transaction is running on it.
++
++        :return: ``None`` if no transaction is running and the storage is
++                 empty; otherwise the current database state.
++        """
++
++        tx = self._tx
++        if tx is not None:
++            return tx.data
++
++        return self.storage.read()
++
++    def _wait_for_transaction(self) -> None:
++        """
++        Block until another thread's transaction has finished committing or
++        rolling back, so this thread never writes over uncommitted data.
++
++        Must be called before a write operation starts; the caller then holds
++        ``self._tx_lock`` for the duration of its write, which keeps the
++        committing transaction from interleaving with it.
++        """
++
++        while True:
++            with self._tx_lock:
++                state = self._tx_state
++
++                # No transaction running at all...
++                if state is None:
++                    return
++
++                # ...our own transaction (mid-commit): nothing to wait for
++                if state.owner is self and state.committing:
++                    return
++
++            # Wait for the committing/rolling-back thread to release the lock
++            # and finish, then re-check.
++            with self._tx_lock:
++                pass
++
+     def table(self, name: str, **kwargs) -> Table:
+         """
+         Get access to a specific table.
+@@ -127,7 +323,7 @@ class TinyDB(TableBase):
+         if name in self._tables:
+             return self._tables[name]
+ 
+-        table = self.table_class(self.storage, name, **kwargs)
++        table = self.table_class(self, name, **kwargs)
+         self._tables[name] = table
+ 
+         return table
+@@ -154,24 +350,32 @@ class TinyDB(TableBase):
+         # To get a set of table names, we thus construct a set of this main
+         # dict which returns a set of the dict keys which are the table names.
+         #
+-        # Storage.read() may return ``None`` if the database file is empty,
+-        # so we need to consider this case to and return an empty set in this
+-        # case.
++        # ``_tx_read()`` may return ``None`` if the database file is empty (and
++        # no transaction is running), so we need to consider this case and
++        # return an empty set in this case.
+ 
+-        return set(self.storage.read() or {})
++        return set(self._tx_read() or {})
+ 
+     def drop_tables(self) -> None:
+         """
+         Drop all tables from the database. **CANNOT BE REVERSED!**
+         """
+ 
+-        # We drop all tables from this database by writing an empty dict
+-        # to the storage thereby returning to the initial state with no tables.
+-        self.storage.write({})
++        with self._tx_lock:
++            self._wait_for_transaction()
+ 
+-        # After that we need to remember to empty the ``_tables`` dict, so we'll
+-        # create new table instances when a table is accessed again.
+-        self._tables.clear()
++            # We drop all tables by writing an empty dict to the storage,
++            # thereby returning to the initial state with no tables. Inside a
++            # transaction this only updates the pending data; the write happens
++            # when the transaction commits.
++            if self._tx is not None:
++                self._tx.data = {}
++            else:
++                self.storage.write({})
++
++            # After that we need to remember to empty the ``_tables`` dict, so
++            # we'll create new table instances when a table is accessed again.
++            self._tables.clear()
+ 
+     def drop_table(self, name: str) -> None:
+         """
+@@ -180,26 +384,35 @@ class TinyDB(TableBase):
+         :param name: The name of the table to drop.
+         """
+ 
+-        # If the table is currently opened, we need to forget the table class
+-        # instance
+-        if name in self._tables:
+-            del self._tables[name]
++        with self._tx_lock:
++            self._wait_for_transaction()
++
++            tx = self._tx
++
++            # If the table is currently opened, we need to forget the table
++            # class instance
++            if name in self._tables:
++                del self._tables[name]
+ 
+-        data = self.storage.read()
++            data = self._tx_read()
+ 
+-        # The database is uninitialized, there's nothing to do
+-        if data is None:
+-            return
++            # The database is uninitialized, there's nothing to do
++            if data is None:
++                return
+ 
+-        # The table does not exist, there's nothing to do
+-        if name not in data:
+-            return
++            # The table does not exist, there's nothing to do
++            if name not in data:
++                return
+ 
+-        # Remove the table from the data dict
+-        del data[name]
++            # Remove the table from the data dict
++            del data[name]
+ 
+-        # Store the updated data back to the storage
+-        self.storage.write(data)
++            # Store the updated data back to the storage (or, inside a
++            # transaction, into the pending data)
++            if tx is not None:
++                pass  # ``data`` *is* ``tx.data``, already updated in place
++            else:
++                self.storage.write(data)
+ 
+     @property
+     def storage(self) -> Storage:
+@@ -271,4 +484,4 @@ class TinyDB(TableBase):
+         """
+         Return an iterator for the default table's documents.
+         """
+-        return iter(self.table(self.default_table_name))
++        return iter(self.table(self.default_table_name))
+\ No newline at end of file

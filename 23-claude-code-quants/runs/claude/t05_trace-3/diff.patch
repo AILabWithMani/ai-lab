@@ -1,0 +1,15 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..fa460e4 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -207,6 +207,10 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
++
++                    # Reset the stored next ID so later inserts won't
++                    # re-use document IDs by accident (see ``insert``)
++                    self._next_id = None
+                     continue
+ 
+                 # Generate new document ID for this document.

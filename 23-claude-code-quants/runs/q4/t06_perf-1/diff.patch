@@ -1,0 +1,159 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..b328ac0 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -109,6 +109,18 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Cache for the converted view of a storage-returned ``tables`` dict.
++        # Converting all stored doc IDs int <-> str is an O(n) operation that
++        # would run on *every* write, making N inserts O(n^2). Storages like
++        # MemoryStorage (and middlewares buffering around them) return the
++        # same ``tables`` object from ``read()`` over and over again, so we
++        # can build the converted view once and mutate it in place for all
++        # subsequent writes, keyed on the raw dict's identity. Storages that
++        # return a fresh object every time (e.g. JSONStorage) simply miss the
++        # cache and fall back to the original behavior.
++        self._view_cache: Optional[tuple[dict, dict]] = None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -368,7 +380,13 @@ class Table:
+             if coerced_id is None:
+                 return None
+ 
+-            raw_doc = table.get(str(coerced_id), None)
++            # Look up the document by its ID. The in-memory table is keyed
++            # by ``document_id_class`` values, but fall back to the string
++            # form so tables read from a storage that keeps string keys
++            # (e.g. legacy data) still resolve.
++            raw_doc = table.get(coerced_id, None)
++            if raw_doc is None:
++                raw_doc = table.get(str(coerced_id), None)
+ 
+             if raw_doc is None:
+                 return None
+@@ -380,14 +398,22 @@ class Table:
+             # have doc id specified in the doc_id list.
+ 
+             # Since document IDs will be unique, we make it a set to ensure
+-            # constant time lookup
++            # constant time lookup. Both the requested and the stored IDs are
++            # matched in their ``document_id_class`` form; string forms are
++            # kept as a fallback so tables read from a storage that keeps
++            # string keys still resolve (see issue #639).
+             doc_ids_set = set(str(doc_id) for doc_id in doc_ids)
++            coerced_ids = {
++                coerced_id
++                for coerced_id in self._coerce_doc_ids(doc_ids)
++                if coerced_id is not None
++            }
+ 
+             # Now return the filtered documents in form of list
+             return [
+                 self.document_class(doc, self.document_id_class(doc_id))
+                 for doc_id, doc in table.items()
+-                if doc_id in doc_ids_set
++                if doc_id in coerced_ids or str(doc_id) in doc_ids_set
+             ]
+ 
+         elif cond is not None:
+@@ -868,34 +894,68 @@ class Table:
+                 # The database is empty
+                 tables = {}
+ 
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
+-
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
++            # Get the converted view of this table inside ``tables``.
++            # If the storage returned the very same ``tables`` object we
++            # already converted before, reuse the cached view and mutate it
++            # in place instead of rebuilding both dicts (see ``__init__``).
++            view = self._view_cache
++            if view is not None and view[0] is tables:
++                table = view[1]
++            else:
++                try:
++                    raw_table = tables[self.name]
++                except KeyError:
++                    # The table does not exist yet, so it is empty
++                    raw_table = {}
++
++                # Convert the document IDs to the document ID class.
++                # This is required as the rest of TinyDB expects the document
++                # IDs to be an instance of ``self.document_id_class`` but the
++                # storage might convert dict keys to strings.
++                table = {
++                    self.document_id_class(doc_id): doc
++                    for doc_id, doc in raw_table.items()
++                }
++
++                self._view_cache = (tables, table)
++
++            # Remember whether this table was registered inside ``tables``
++            # before, and snapshot its contents, so a failing updater can be
++            # rolled back: storages that return the same object from
++            # ``read()`` would otherwise keep the partial mutations made by
++            # the updater (see issue #657).
++            table_existed = self.name in tables
++            snapshot = table.copy()
+ 
+-            # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            try:
++                # Perform the table update operation. It mutates ``table``
++                # in place; for identity-stable storages that object is also
++                # what ``read()`` hands out, so mutations are visible to the
++                # storage even before ``write()`` runs.
++                updater(table)
++
++                # Register the converted view *inside* ``tables`` once the
++                # updater succeeded. The document IDs are kept as instances
++                # of ``self.document_id_class``: all TinyDB read paths coerce
++                # keys back through the class, and serializers like
++                # ``json.dumps`` convert integer keys to strings
++                # automatically, so the on-disk format is unchanged.
++                tables[self.name] = table
++
++                # Write the newly updated data back to the storage
++                self._storage.write(tables)
++            except BaseException:
++                # Roll back all mutations made by the failed updater call so
++                # the storage keeps seeing the pre-update state (issue #657).
++                table.clear()
++                table.update(snapshot)
++
++                if table_existed:
++                    tables[self.name] = table
++                else:
++                    tables.pop(self.name, None)
++
++                raise
+         except BaseException:
+             self._next_id = None
+             raise

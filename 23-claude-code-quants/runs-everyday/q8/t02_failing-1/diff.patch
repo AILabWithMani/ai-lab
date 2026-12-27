@@ -1,0 +1,21 @@
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..23041f6 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -1,4 +1,7 @@
+ """Prices, tax and discount codes."""
++from decimal import Decimal, ROUND_HALF_EVEN
++
++CENT = Decimal("0.01")
+ 
+ PRICES = {"apple": 0.50, "bread": 2.25, "milk": 1.20, "coffee": 7.99, "eggs": 3.10}
+ 
+@@ -16,4 +19,7 @@ def calc_tax(amount):
+ 
+ 
+ def discount(amount, rate):
+-    return int(amount * (1 - rate) * 100) / 100
++    # Go through Decimal so the product is exact: 2.25 * 0.95 in binary floats
++    # is 2.1374999999999997, which would round to the wrong cent.
++    exact = Decimal(str(amount)) * (Decimal(1) - Decimal(str(rate)))
++    return float(exact.quantize(CENT, rounding=ROUND_HALF_EVEN))

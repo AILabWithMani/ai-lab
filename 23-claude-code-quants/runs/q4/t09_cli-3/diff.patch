@@ -1,0 +1,182 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..74aed9d
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,175 @@
++"""
++Command-line interface for inspecting TinyDB database files.
++
++Run as::
++
++    python -m tinydb FILE COMMAND ...
++
++Supported commands:
++
++- ``tables``: print the table names, one per line, sorted
++- ``count TABLE``: print the number of documents in ``TABLE``
++- ``dump TABLE``: print the table's documents as a JSON array
++- ``find TABLE FIELD=VALUE [FIELD=VALUE ...]``: like ``dump``, but only
++  for documents where every given field equals the value
++
++The tool is read-only: it never creates or modifies the database file.
++A missing file, an unknown command or wrong arguments print a message to
++stderr and exit with status 2.
++"""
++
++import json
++import sys
++
++USAGE = 'usage: python -m tinydb FILE COMMAND ...'
++
++
++def parse_value(raw: str):
++    """
++    Parse a ``FIELD=VALUE`` value string.
++
++    The value is parsed as JSON if it is valid JSON (so ``30`` becomes a
++    number, ``true`` a bool and ``["a"]`` a list), otherwise it's used as a
++    plain string.
++    """
++    try:
++        return json.loads(raw)
++    except (json.JSONDecodeError, ValueError):
++        return raw
++
++
++def get_by_path(doc, path: str):
++    """
++    Get the value at a dotted path into nested objects.
++
++    Returns ``None`` if any part of the path doesn't exist, so that lookups
++    for documents missing the field simply don't match.
++    """
++    current = doc
++    for key in path.split('.'):
++        if not isinstance(current, dict) or key not in current:
++            return None
++        current = current[key]
++    return current
++
++
++def load_data(path: str):
++    """
++    Read the raw database data from ``path`` without modifying anything.
++
++    The file is opened read-only so it can never be created or changed by
++    this tool. An empty file counts as an empty database.
++    """
++    try:
++        with open(path, 'r', encoding='utf-8') as handle:
++            content = handle.read()
++    except OSError as error:
++        raise SystemExit(f'error: cannot read {path}: {error.strerror}')
++
++    if not content.strip():
++        return {}
++
++    try:
++        return json.loads(content)
++    except json.JSONDecodeError:
++        raise SystemExit(f'error: {path} does not contain valid JSON')
++
++
++def documents_of(data, table: str):
++    """
++    Get a table's documents as an ``{id: document}`` mapping.
++
++    A table that doesn't exist counts as empty. Documents come out in ID
++    order.
++    """
++    raw = data.get(table) or {}
++    return {int(doc_id): doc for doc_id, doc in raw.items()}
++
++
++def format_documents(documents) -> str:
++    """
++    Format documents as a JSON array, each element carrying its ``_id``.
++    """
++    output = []
++    for doc_id, doc in documents:
++        entry = dict(doc)
++        entry['_id'] = doc_id
++        output.append(entry)
++    return json.dumps(output)
++
++
++def cmd_tables(args, data) -> str:
++    if args:
++        raise SystemExit('error: tables takes no arguments')
++    return '\n'.join(sorted(data)) + '\n' if data else ''
++
++
++def cmd_count(args, data) -> str:
++    if len(args) != 1:
++        raise SystemExit('error: count requires exactly one table name')
++    return f'{len(documents_of(data, args[0]))}\n'
++
++
++def cmd_dump(args, data) -> str:
++    if len(args) != 1:
++        raise SystemExit('error: dump requires exactly one table name')
++    documents = documents_of(data, args[0])
++    return format_documents(sorted(documents.items())) + '\n'
++
++
++def cmd_find(args, data) -> str:
++    if len(args) < 2:
++        raise SystemExit('error: find requires a table name and at least one FIELD=VALUE pair')
++
++    table = args[0]
++    conditions = []
++    for arg in args[1:]:
++        field, sep, raw_value = arg.partition('=')
++        if not sep or not field:
++            raise SystemExit(f'error: invalid argument {arg!r}: expected FIELD=VALUE')
++        conditions.append((field, parse_value(raw_value)))
++
++    documents = documents_of(data, table)
++    matches = [
++        (doc_id, doc)
++        for doc_id, doc in sorted(documents.items())
++        if all(get_by_path(doc, field) == value for field, value in conditions)
++    ]
++    return format_documents(matches) + '\n'
++
++
++COMMANDS = {
++    'tables': cmd_tables,
++    'count': cmd_count,
++    'dump': cmd_dump,
++    'find': cmd_find,
++}
++
++
++def main(argv=None) -> int:
++    argv = list(sys.argv[1:] if argv is None else argv)
++
++    if len(argv) < 2:
++        print(USAGE, file=sys.stderr)
++        return 2
++
++    path, command, *args = argv
++
++    handler = COMMANDS.get(command)
++    if handler is None:
++        print(f'error: unknown command {command!r}\n{USAGE}', file=sys.stderr)
++        return 2
++
++    try:
++        data = load_data(path)
++        output = handler(args, data)
++    except SystemExit as error:
++        print(error, file=sys.stderr)
++        return 2
++
++    sys.stdout.write(output)
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

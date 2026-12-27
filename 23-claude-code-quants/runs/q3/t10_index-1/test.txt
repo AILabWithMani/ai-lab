@@ -1,0 +1,115 @@
+FFFFF                                                                    [100%]
+=================================== FAILURES ===================================
+__________________________ test_lookups_use_the_index __________________________
+
+    def test_lookups_use_the_index():
+        db = TinyDB(storage=MemoryStorage)
+        n = 200_000
+        db.insert_multiple({'email': f'u{i}@x.org', 'group': i % 7, 'addr': {'city': f'c{i % 1000}'}}
+                           for i in range(n))
+>       db.create_index('email')
+        ^^^^^^^^^^^^^^^
+
+hidden_t10_index.py:33: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=200000, all_tables_documents_count=['_default=200000']>
+name = 'create_index'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'create_index'
+
+tinydb/database.py:255: AttributeError
+____________________ test_still_fast_with_writes_in_between ____________________
+
+    def test_still_fast_with_writes_in_between():
+        db = TinyDB(storage=MemoryStorage)
+        n = 100_000
+        db.insert_multiple({'email': f'u{i}@x.org'} for i in range(n))
+>       db.create_index('email')
+        ^^^^^^^^^^^^^^^
+
+hidden_t10_index.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=100000, all_tables_documents_count=['_default=100000']>
+name = 'create_index'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'create_index'
+
+tinydb/database.py:255: AttributeError
+________________ test_results_match_a_scan_through_every_write _________________
+
+    def test_results_match_a_scan_through_every_write():
+        db = TinyDB(storage=MemoryStorage)
+>       db.create_index('k')
+        ^^^^^^^^^^^^^^^
+
+hidden_t10_index.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'create_index'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'create_index'
+
+tinydb/database.py:255: AttributeError
+_____________________ test_index_survives_reopen_and_drop ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-498/test_index_survives_reopen_and0')
+
+    def test_index_survives_reopen_and_drop(tmp_path):
+        path = str(tmp_path / 'db.json')
+        db = TinyDB(path)
+        db.insert_multiple({'k': i % 3} for i in range(30))
+>       db.create_index('k')
+        ^^^^^^^^^^^^^^^
+
+hidden_t10_index.py:107: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=30, all_tables_documents_count=['_default=30']>
+name = 'create_index'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'create_index'
+
+tinydb/database.py:255: AttributeError
+____________________ test_other_tables_and_unindexed_fields ____________________
+
+    def test_other_tables_and_unindexed_fields():
+        db = TinyDB(storage=MemoryStorage)
+        t = db.table('people')
+>       t.create_index('name')
+        ^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'create_index'
+
+hidden_t10_index.py:122: AttributeError
+=========================== short test summary info ============================
+FAILED hidden_t10_index.py::test_lookups_use_the_index - AttributeError: 'Tab...
+FAILED hidden_t10_index.py::test_still_fast_with_writes_in_between - Attribut...
+FAILED hidden_t10_index.py::test_results_match_a_scan_through_every_write - A...
+FAILED hidden_t10_index.py::test_index_survives_reopen_and_drop - AttributeEr...
+FAILED hidden_t10_index.py::test_other_tables_and_unindexed_fields - Attribut...

@@ -1,0 +1,18 @@
+{
+ "steps": 57,
+ "calls": {
+  "Bash": 18,
+  "Read": 7,
+  "Edit": 32
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Edit": 1
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:     storage.write(doc)\n\n    # Verify contents\n    assert doc"
+  }
+ ]
+}

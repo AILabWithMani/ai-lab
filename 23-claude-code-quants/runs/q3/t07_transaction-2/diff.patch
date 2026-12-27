@@ -1,0 +1,289 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..68b19b9 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,13 +2,20 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import threading
+ from collections.abc import Iterator
++from contextlib import contextmanager
++from typing import TYPE_CHECKING, Optional
+ 
+ from . import JSONStorage
+ from .storages import Storage
+ from .table import Table, Document
++from .transactions import Transaction
+ from .utils import with_typehint
+ 
++if TYPE_CHECKING:
++    from .transactions import Transaction as TransactionType
++
+ # The table's base class. This is used to add type hinting from the Table
+ # class to TinyDB. Currently, this supports PyCharm, Pyright/VS Code and MyPy.
+ TableBase: type[Table] = with_typehint(Table)
+diff --git a/tinydb/transactions.py b/tinydb/transactions.py
+new file mode 100644
+index 0000000..0eb3ded
+--- /dev/null
++++ b/tinydb/transactions.py
+@@ -0,0 +1,257 @@
++"""
++Transaction support for TinyDB.
++
++This module implements :meth:`tinydb.database.TinyDB.transaction`, a context
++manager that groups all writes performed inside its block and applies them to
++the storage with a single write when the block finishes successfully::
++
++    with db.transaction():
++        db.insert({'foo': 'bar'})
++        db.table('users').insert({'name': 'baz'})
++
++Inside the block, reads see the transaction's own (uncommitted) writes. If the
++block raises an exception, everything is rolled back: no data reaches the
++storage and the database behaves as if the block had never run.
++
++A transaction belongs to the thread that opened it. Other threads keep seeing
++the committed state and can read while a transaction is open; their writes
++wait until the transaction has committed or rolled back. Nesting a
++``transaction()`` call inside another one simply joins the outer transaction.
++"""
++
++import copy
++import json
++from typing import TYPE_CHECKING, Any, Optional
++
++from .storages import Storage
++
++if TYPE_CHECKING:
++    from .database import TinyDB
++    from .table import Table
++
++__all__ = ('Transaction',)
++
++
++def _deep_copy(data: Optional[dict[str, dict[str, Any]]]) -> Optional[dict[str, dict[str, Any]]]:
++    """
++    Create a deep copy of storage data.
++
++    A JSON round-trip is used so that the copy never aliases the original
++    (storages like :class:`~tinydb.storages.MemoryStorage` may keep the very
++    same object around) and so that document IDs are stored in their canonical
++    string form, just like a storage would.
++    """
++
++    if data is None:
++        return None
++
++    return json.loads(json.dumps(data))
++
++
++class Transaction:
++    """
++    A transaction on a :class:`~tinydb.database.TinyDB` instance.
++
++    Instances are created by :meth:`tinydb.database.TinyDB.transaction` and
++    should not be instantiated directly. The object can be used as a context
++    manager::
++
++        with db.transaction() as txn:
++            ...
++
++    Leaving the block commits all changes to the storage (a single write), or
++    rolls everything back if an exception was raised inside the block.
++    """
++
++    def __init__(self, db: 'TinyDB') -> None:
++        self._db = db
++
++        # The real storage instance of the database, i.e. the storage that is
++        # used when no transaction is active
++        self._real_storage: Storage = db._storage
++
++        # The transaction-local view of the data: a deep copy of the storage
++        # contents at the time the (outermost) transaction was opened
++        self._data: Optional[dict[str, dict[str, Any]]] = None
++
++        # State snapshots taken when the transaction was opened, so that they
++        # can be restored on rollback
++        self._tables_snapshot: dict[str, 'Table'] = {}
++        self._next_id_snapshot: dict[int, Optional[int]] = {}
++        self._cache_snapshots: dict[int, Any] = {}
++
++    # -- context manager ------------------------------------------------------
++
++    def __enter__(self) -> 'Transaction':
++        """
++        Start the transaction.
++
++        Takes a snapshot of the database state, installs the transaction's
++        storage proxy and claims the database lock, so that writes from other
++        threads wait until this transaction is done.
++        """
++
++        db = self._db
++
++        # Remember everything a rollback needs to undo
++        self._snapshot()
++
++        # Buffer all writes of the owning thread in the transaction. Other
++        # threads keep reading the committed state and their writes block on
++        # ``db._lock`` until this transaction has finished.
++        db._storage = _TransactionStorage(db, self._real_storage)
++
++        # Claim the database lock for the whole transaction (reentrant, so
++        # nested transactions can join it)
++        db._lock.acquire()
++
++        return self
++
++    def __exit__(self, exc_type, exc_value, traceback) -> None:
++        """
++        Commit or roll back the transaction.
++
++        If an exception was raised inside the ``with`` block everything is
++        rolled back and the exception propagates; otherwise all changes are
++        written to the storage with a single write.
++        """
++
++        db = self._db
++
++        try:
++            if exc_type is None:
++                # Commit: one storage write for all tables of the database
++                self._commit()
++            else:
++                # Roll back: restore the state from before the transaction
++                self._rollback()
++        finally:
++            # Restore the real storage and release the database lock, so that
++            # other threads can proceed
++            db._storage = self._real_storage
++            db._local.transaction = None
++            db._lock.release()
++
++    # -- snapshot / restore -------------------------------------------------
++
++    def _snapshot(self) -> None:
++        """
++        Remember everything a rollback needs to undo.
++        """
++
++        db = self._db
++
++        # Storage contents (deep copy, so that the snapshot never aliases the
++        # live data)
++        self._data = _deep_copy(db.storage.read())
++
++        # Which table instances exist, and their document ID counters and
++        # query caches. ``drop_table`` removes table instances from
++        # ``_tables``, writes may bump ``_next_id`` and fill the query cache,
++        # so all of it has to be restored for the database to behave exactly
++        # as if the block had never run.
++        self._tables_snapshot = dict(db._tables)
++
++        for table in db._tables.values():
++            self._next_id_snapshot[id(table)] = table._next_id
++            self._cache_snapshots[id(table)] = copy.copy(table._query_cache.cache)
++
++    def _restore(self) -> None:
++        """
++        Undo everything the transaction did, restoring the state from before
++        it was opened.
++        """
++
++        db = self._db
++
++        # Restore storage contents
++        if self._data is None:
++            db.storage.write({})
++        else:
++            db.storage.write(self._data)
++
++        # Restore table instances (``drop_table`` may have removed some)
++        db._tables.clear()
++        db._tables.update(self._tables_snapshot)
++
++        # Restore document ID counters and query caches
++        for table in db._tables.values():
++            if id(table) in self._next_id_snapshot:
++                table._next_id = self._next_id_snapshot[id(table)]
++            if id(table) in self._cache_snapshots:
++                table._query_cache.cache.clear()
++                table._query_cache.cache.update(self._cache_snapshots[id(table)])
++
++    # -- commit / rollback --------------------------------------------------
++
++    def _commit(self) -> None:
++        """
++        Write the transaction's data to the storage.
++
++        This performs exactly one storage write for all tables of the
++        database.
++        """
++
++        self._real_storage.write(_deep_copy(self._data))
++
++    def _rollback(self) -> None:
++        """
++        Restore the state from before the transaction was opened.
++        """
++
++        self._restore()
++
++
++class _TransactionStorage(Storage):
++    """
++    A storage proxy that buffers writes for a running transaction.
++
++    The proxy is installed as ``db._storage`` while a transaction is active.
++    Reads by the transaction's owning thread see the transaction's own
++    (uncommitted) data; reads by other threads go straight to the real
++    storage, so they keep seeing the committed state. Writes by the owning
++    thread are buffered in the transaction; writes by other threads block
++    until the transaction has committed or rolled back.
++
++    Outside of a transaction the proxy is fully transparent: it simply
++    delegates every operation to the real storage. This way table instances
++    that were created while a transaction was active keep working after it
++    has finished.
++    """
++
++    def __init__(self, db: 'TinyDB', real_storage: Storage) -> None:
++        self._db = db
++        self._real_storage = real_storage
++
++    @property
++    def _transaction(self) -> Optional[Transaction]:
++        """
++        The transaction of the calling thread, if any.
++        """
++
++        return getattr(self._db._local, 'transaction', None)
++
++    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++        transaction = self._transaction
++
++        # Reads by other threads see the committed state
++        if transaction is None:
++            return self._real_storage.read()
++
++        # The owning thread sees its own uncommitted writes
++        return _deep_copy(transaction._data)
++
++    def write(self, data: dict[str, dict[str, Any]]) -> None:
++        transaction = self._transaction
++
++        # Writes by other threads wait until the transaction is done
++        if transaction is None:
++            with self._db._lock:
++                self._real_storage.write(data)
++            return
++
++        # The owning thread's writes are buffered in the transaction
++        transaction._data = _deep_copy(data)
++
++    def close(self) -> None:
++        self._real_storage.close()
+\ No newline at end of file

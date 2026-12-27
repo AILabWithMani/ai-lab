@@ -1,0 +1,198 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..3d09283 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -161,19 +161,11 @@ class Table:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
+-        # Now, we update the table and add the document
+-        def updater(table: dict):
+-            if doc_id in table:
+-                raise ValueError(f'Document with ID {str(doc_id)} '
+-                                 f'already exists')
+-
+-            # By calling ``dict(document)`` we convert the data we got to a
+-            # ``dict`` instance even if it was a different class that
+-            # implemented the ``Mapping`` interface
+-            table[doc_id] = dict(document)
+-
+-        # See below for details on ``Table._update``
+-        self._update_table(updater)
++        # Now, we update the table and add the document.
++        # By calling ``dict(document)`` we convert the data we got to a
++        # ``dict`` instance even if it was a different class that
++        # implemented the ``Mapping`` interface
++        self._add_documents([(doc_id, dict(document))])
+ 
+         return doc_id
+ 
+@@ -185,8 +177,15 @@ class Table:
+         :returns: a list containing the inserted documents' IDs
+         """
+         doc_ids = []
++        new_docs: list[tuple[Any, Mapping]] = []
+ 
+-        def updater(table: dict):
++        # The highest document ID seen so far (in storage or in this batch).
++        # We track it while iterating instead of scanning the table on every
++        # document, so ID allocation stays independent of how large the table
++        # already is. ``None`` means "not yet known".
++        max_seen: Optional[int] = None
++
++        try:
+             for document in documents:
+ 
+                 # Make sure the document implements the ``Mapping`` interface
+@@ -194,42 +193,50 @@ class Table:
+                     raise ValueError('Document is not a Mapping')
+ 
+                 if isinstance(document, self.document_class):
+-                    # Check if document does not override an existing document
+-                    if document.doc_id in table:
+-                        raise ValueError(
+-                            f'Document with ID {str(document.doc_id)} '
+-                            f'already exists'
+-                        )
+-
+-                    # Store the doc_id, so we can return all document IDs
+-                    # later. Then save the document with its doc_id and
+-                    # skip the rest of the current loop
+                     doc_id = document.doc_id
+-                    doc_ids.append(doc_id)
+-                    table[doc_id] = dict(document)
++
+                     # Same as insert(): don't reuse this ID for later
+                     # auto-assigned documents in this batch.
+                     self._next_id = None
+-                    continue
+-
+-                # Generate new document ID for this document.
+-                # Allocate from the in-progress table, not storage, so a
+-                # Document inserted earlier in this batch is visible.
+-                next_id = self._next_id
+-                if next_id is None:
+-                    if table:
+-                        next_id = max(
+-                            self.document_id_class(i) for i in table.keys()
+-                        ) + 1
+-                    else:
+-                        next_id = 1
+-                self._next_id = next_id
+-                doc_id = self._get_next_id()
++
++                    # Keep track of the highest ID used so far, including IDs
++                    # of Documents inserted earlier in this batch
++                    if max_seen is None or doc_id > max_seen:
++                        max_seen = doc_id
++                else:
++                    # Generate new document ID for this document.
++                    next_id = self._next_id
++                    if next_id is None:
++                        if max_seen is None:
++                            # Determine the highest ID currently in use. Only
++                            # do this once per batch (or when the counter was
++                            # reset by an explicit ``Document`` insert).
++                            table = self._read_table()
++                            max_seen = (
++                                max(self.document_id_class(i)
++                                    for i in table.keys())
++                                if table else None
++                            )
++                        next_id = 1 if max_seen is None else max_seen + 1
++
++                    doc_id = next_id
++                    self._next_id = doc_id + 1
++
++                    # Keep track of the highest ID used so far
++                    if max_seen is None or doc_id > max_seen:
++                        max_seen = doc_id
++
+                 doc_ids.append(doc_id)
+-                table[doc_id] = dict(document)
++                new_docs.append((doc_id, dict(document)))
++        except BaseException:
++            # The batch was not written to the storage at all. Reset the ID
++            # counter so a later insert derives its ID from the actual table
++            # contents again (see issue #657).
++            self._next_id = None
++            raise
+ 
+-        # See below for details on ``Table._update``
+-        self._update_table(updater)
++        # See below for details on ``Table._add_documents``
++        self._add_documents(new_docs)
+ 
+         return doc_ids
+ 
+@@ -902,3 +909,70 @@ class Table:
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++    def _add_documents(self, docs: Iterable[tuple[Any, Mapping]]):
++        """
++        Add documents to the table.
++
++        This is an optimized variant of :meth:`_update_table` for appending
++        documents: it writes the new documents directly into the raw
++        (string-keyed) table data instead of converting *all* existing
++        document IDs back and forth, so inserting a document costs constant
++        time regardless of how many documents the table already contains.
++
++        :param docs: an iterable of ``(doc_id, document)`` tuples to add
++        """
++
++        tables = self._storage.read()
++
++        if tables is None:
++            # The database is empty
++            tables = {}
++
++        table_created = False
++
++        try:
++            raw_table = tables[self.name]
++        except KeyError:
++            # The table does not exist yet, so it is empty
++            raw_table = {}
++            tables[self.name] = raw_table
++            table_created = True
++
++        # Keys of the documents added by this call that were *not* present in
++        # the table before. We use these to roll back a partially-applied
++        # batch, since storages may hand out their internal data structures
++        # (and mutating them directly would make failed writes visible).
++        new_keys: list[str] = []
++
++        try:
++            # Add the new documents directly to the raw table data.
++            # Keys are stored as strings, as some storages (most notably the
++            # JSON file format) don't support IDs other than strings.
++            for doc_id, document in docs:
++                key = str(doc_id)
++
++                if key in raw_table:
++                    raise ValueError(f'Document with ID {key} already exists')
++
++                raw_table[key] = document
++                new_keys.append(key)
++
++            # Write the newly updated data back to the storage
++            self._storage.write(tables)
++        except BaseException:
++            # Undo all changes this call made, so a failed batch leaves the
++            # table exactly as it was before (see issue #657)
++            for key in new_keys:
++                del raw_table[key]
++
++            if table_created and self.name in tables:
++                del tables[self.name]
++
++            # Reset the cached ID counter, so the next insert derives the ID
++            # from the actual table contents again
++            self._next_id = None
++            raise
++
++        # Clear the query cache, as the table contents have changed
++        self.clear_cache()

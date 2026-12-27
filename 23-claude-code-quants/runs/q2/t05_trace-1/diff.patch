@@ -1,0 +1,29 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..00a27e4 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -858,6 +858,9 @@ class Table:
+         # leave the cached ID counter out of sync with the actual table
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
++        # The updater may also store documents under explicit IDs that are
++        # not covered by the cached counter, so a successful update has to
++        # re-sync the counter with the resulting table contents as well.
+         try:
+             tables = self._storage.read()
+ 
+@@ -893,6 +896,14 @@ class Table:
+ 
+             # Write the newly updated data back to the storage
+             self._storage.write(tables)
++
++            # If the cached next ID now points at an occupied slot, it is
++            # stale: e.g. documents restored from a backup under explicit
++            # IDs can push the maximum ID past the cached counter. Drop
++            # the cache so the next auto-assigned ID is derived from the
++            # actual table contents instead of colliding with them.
++            if self._next_id is not None and self._next_id in table:
++                self._next_id = None
+         except BaseException:
+             self._next_id = None
+             raise

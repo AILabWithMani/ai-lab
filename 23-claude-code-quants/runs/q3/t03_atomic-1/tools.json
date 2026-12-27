@@ -1,0 +1,22 @@
+{
+ "steps": 49,
+ "calls": {
+  "Bash": 32,
+  "Read": 15,
+  "Edit": 2
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Bash": 2
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nupdate raised: KeyError('visits')\nTraceback (most recent call last):\n  File \"/tmp/atomic-check/check_old.py\", line 25, in <module>\n    print('file on disk :', json.load(fh)['default'])\n                            ^^^^^^^^^^^^^\n  File \"/home/mani/.local/share/uv/python/cpython-3.12.16-lin"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nupdate raised: KeyError('visits')\nTraceback (most recent call last):\n  File \"/tmp/atomic-check/check_old.py\", line 25, in <module>\n    print('file on disk :', json.load(fh)['default'])\n                            ^^^^^^^^^^^^^\n  File \"/home/mani/.local/share/uv/python/cpython-3.12.16-lin"
+  }
+ ]
+}

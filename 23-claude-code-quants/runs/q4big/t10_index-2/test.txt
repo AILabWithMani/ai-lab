@@ -1,0 +1,97 @@
+.FFFF                                                                    [100%]
+=================================== FAILURES ===================================
+____________________ test_still_fast_with_writes_in_between ____________________
+
+    def test_still_fast_with_writes_in_between():
+        db = TinyDB(storage=MemoryStorage)
+        n = 100_000
+        db.insert_multiple({'email': f'u{i}@x.org'} for i in range(n))
+        db.create_index('email')
+        assert db.count(Q.email == 'u5@x.org') == 1
+        t0 = time.perf_counter()
+        for i in range(1000):                       # one write, then lookups, like a request handler
+            db.insert({'email': f'new{i}@x.org'})
+>           assert db.get(Q.email == f'new{i}@x.org').doc_id == n + i + 1
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: 'NoneType' object has no attribute 'doc_id'
+
+hidden_t10_index.py:58: AttributeError
+________________ test_results_match_a_scan_through_every_write _________________
+
+    def test_results_match_a_scan_through_every_write():
+        db = TinyDB(storage=MemoryStorage)
+        db.create_index('k')
+        db.create_index(['a', 'b'])
+        rows = [{'k': 1}, {'k': 2, 'a': {'b': 1}}, {'k': None}, {'x': 1}, {'k': 1, 'a': {'b': 2}},
+                {'k': True}, {'k': 1.0}, {'k': 'one'}, {'k': [1, 2]}, {'k': {'n': 1}}, {'a': 5}]
+        db.insert_multiple(copy.deepcopy(rows))
+        conds = [Q.k == 1, Q.k == 2, Q.k == None, Q.k == 'one', Q.k == [1, 2], Q.k == {'n': 1},
+                 Q.k == 99, Q.a.b == 1, Q.a.b == 2, (Q.k == 1) & (Q.a.b == 2), (Q.k == 1) | (Q.k == 2),
+                 (Q.k == 1) & ~(Q.a.b == 2), Q.k != 1]
+    
+        def check():
+            for c in conds:
+                same(db, c)
+    
+>       check()
+
+hidden_t10_index.py:79: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t10_index.py:77: in check
+    same(db, c)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=11, all_tables_documents_count=['_default=11']>
+cond = QueryImpl('==', ('k',), 1)
+
+    def same(db, cond):
+        got = [(d.doc_id, dict(d)) for d in db.search(cond)]
+>       assert got == scan(db, cond), cond
+E       AssertionError: QueryImpl('==', ('k',), 1)
+E       assert [] == [(1, {'k': 1}..., {'k': 1.0})]
+E         
+E         Right contains 4 more items, first extra item: (1, {'k': 1})
+E         Use -v to get more diff
+
+hidden_t10_index.py:20: AssertionError
+_____________________ test_index_survives_reopen_and_drop ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1126/test_index_survives_reopen_and0')
+
+    def test_index_survives_reopen_and_drop(tmp_path):
+        path = str(tmp_path / 'db.json')
+        db = TinyDB(path)
+        db.insert_multiple({'k': i % 3} for i in range(30))
+        db.create_index('k')
+        assert db.count(Q.k == 1) == 10
+        db.close()
+        db = TinyDB(path)
+        db.create_index('k')
+        db.insert({'k': 1})
+>       assert [d.doc_id for d in db.search(Q.k == 1)] == list(range(2, 31, 3)) + [31]
+E       assert [] == [2, 5, 8, 11, 14, 17, ...]
+E         
+E         Right contains 11 more items, first extra item: 2
+E         Use -v to get more diff
+
+hidden_t10_index.py:113: AssertionError
+____________________ test_other_tables_and_unindexed_fields ____________________
+
+    def test_other_tables_and_unindexed_fields():
+        db = TinyDB(storage=MemoryStorage)
+        t = db.table('people')
+        t.create_index('name')
+        t.insert_multiple([{'name': 'Tom', 'age': 30}, {'name': 'Sarah', 'age': 30}])
+        db.insert({'name': 'Tom'})
+>       assert [d['age'] for d in t.search(Q.name == 'Tom')] == [30]
+E       assert [] == [30]
+E         
+E         Right contains one more item: 30
+E         Use -v to get more diff
+
+hidden_t10_index.py:125: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t10_index.py::test_still_fast_with_writes_in_between - Attribut...
+FAILED hidden_t10_index.py::test_results_match_a_scan_through_every_write - A...
+FAILED hidden_t10_index.py::test_index_survives_reopen_and_drop - assert [] =...
+FAILED hidden_t10_index.py::test_other_tables_and_unindexed_fields - assert [...

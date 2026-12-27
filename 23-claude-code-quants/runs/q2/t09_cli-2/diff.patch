@@ -1,0 +1,247 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..dfa62a2
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,240 @@
++"""
++Command-line interface for inspecting TinyDB database files.
++
++Run as::
++
++    python -m tinydb FILE COMMAND ...
++
++Supported commands:
++
++- ``tables``: print the table names, one per line, sorted
++- ``count TABLE``: print the number of documents in ``TABLE``
++- ``dump TABLE``: print the table's documents as a JSON array, where each
++  element is the document's fields plus ``"_id"`` (the document ID as a
++  number)
++- ``find TABLE FIELD=VALUE [FIELD=VALUE ...]``: like ``dump``, but only for
++  documents where every given field equals the value. ``VALUE`` is parsed as
++  JSON when valid (so ``age=30`` is a number, ``active=true`` a boolean and
++  ``tags=["a"]`` a list), otherwise it is used as a plain string. ``FIELD``
++  may be a dotted path into nested objects (e.g. ``address.city=Paris``).
++
++Documents are printed in ID order; a table that doesn't exist is treated as
++empty. The tool only reads the file: it never creates or modifies it. A
++missing file, an unknown command or wrong arguments print a message to stderr
++and exit with status 2.
++"""
++
++import json
++import sys
++from typing import Any, Optional
++
++USAGE = 'usage: python -m tinydb FILE COMMAND ...'
++
++
++def read_database(path: str) -> dict[str, dict[str, Any]]:
++    """
++    Read the raw database data from a JSON file, without ever creating or
++    modifying it.
++
++    :param path: The database file to read.
++    :returns: the mapping of table names to their documents. An empty file
++              is treated as an empty database.
++    """
++    try:
++        with open(path, 'r', encoding='utf-8') as handle:
++            content = handle.read()
++    except FileNotFoundError:
++        error(f"file not found: {path}")
++    except IsADirectoryError:
++        error(f"not a file: {path}")
++    except PermissionError:
++        error(f"cannot read file: {path}")
++
++    if not content.strip():
++        # An empty file means an empty database (matching JSONStorage.read())
++        return {}
++
++    try:
++        data = json.loads(content)
++    except json.JSONDecodeError as exc:
++        error(f"invalid JSON in database file: {exc}")
++
++    if data is None:
++        return {}
++    if not isinstance(data, dict):
++        error('database file does not contain a JSON object')
++
++    return data
++
++
++def get_table(data: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
++    """
++    Get the raw document mapping for a table. A table that doesn't exist is
++    treated as empty.
++
++    :param data: the database data
++    :param name: the table name
++    """
++    table = data.get(name)
++    if table is None:
++        return {}
++    if not isinstance(table, dict):
++        error(f"table '{name}' does not contain documents")
++    return table
++
++
++def sorted_documents(
++    table: dict[str, Any]
++) -> list[tuple[int, str, Any]]:
++    """
++    Return the table's documents as ``(doc_id, key, document)`` tuples,
++    ordered by document ID.
++
++    Document IDs are stored as strings in the JSON file, so they are
++    converted to integers for sorting and output.
++    """
++    documents = []
++    for key, document in table.items():
++        try:
++            doc_id = int(key)
++        except ValueError:
++            error(f"invalid document ID '{key}' in table")
++        documents.append((doc_id, key, document))
++
++    documents.sort(key=lambda item: (item[0], item[1]))
++    return documents
++
++
++def parse_value(raw: str) -> Any:
++    """
++    Parse a ``find`` value: use the JSON-parsed value when ``raw`` is valid
++    JSON, otherwise fall back to the plain string.
++
++    :param raw: the raw value as given on the command line
++    """
++    try:
++        return json.loads(raw)
++    except (json.JSONDecodeError, ValueError):
++        return raw
++
++
++def get_field(document: Any, path: str) -> Any:
++    """
++    Get the value of a (possibly dotted) field path inside a document.
++
++    :param document: the document to look into
++    :param path: the field path, e.g. ``address.city``
++    :returns: the value found at that path, or ``None`` if any part of the
++              path is missing or not an object
++    """
++    current = document
++    for part in path.split('.'):
++        if not isinstance(current, dict) or part not in current:
++            return None
++        current = current[part]
++    return current
++
++
++def matches(document: Any, conditions: list[tuple[str, Any]]) -> bool:
++    """
++    Check whether a document equals every given field value.
++
++    :param document: the document to check
++    :param conditions: list of ``(field_path, expected_value)`` pairs
++    """
++    return all(
++        get_field(document, path) == value for path, value in conditions
++    )
++
++
++def print_documents(documents: list[tuple[int, str, Any]]) -> None:
++    """
++    Print documents as a JSON array. Each element contains the document's
++    fields plus ``"_id"`` with its ID as a number.
++
++    :param documents: ``(doc_id, key, document)`` tuples in ID order
++    """
++    output = []
++    for doc_id, _key, document in documents:
++        entry = dict(document) if isinstance(document, dict) else {}
++        entry['_id'] = doc_id
++        output.append(entry)
++
++    print(json.dumps(output))
++
++
++def error(message: str) -> None:
++    """
++    Print an error message to stderr and exit with status 2.
++
++    :param message: the error message to print
++    """
++    print(f'error: {message}', file=sys.stderr)
++    sys.exit(2)
++
++
++def main(argv: Optional[list[str]] = None) -> int:
++    """
++    Run the CLI.
++
++    :param argv: command-line arguments (without the program name); defaults
++                 to ``sys.argv[1:]``
++    :returns: the exit status (0 on success, 2 on error)
++    """
++    args = list(sys.argv[1:] if argv is None else argv)
++
++    if len(args) < 2:
++        error(f'wrong number of arguments\n{USAGE}')
++
++    path, command, rest = args[0], args[1], args[2:]
++
++    data = read_database(path)
++
++    if command == 'tables':
++        if rest:
++            error(f"unknown arguments for 'tables'\n{USAGE}")
++        for name in sorted(data):
++            print(name)
++
++    elif command == 'count':
++        if len(rest) != 1:
++            error(f"'count' requires exactly one table name\n{USAGE}")
++        print(len(get_table(data, rest[0])))
++
++    elif command == 'dump':
++        if len(rest) != 1:
++            error(f"'dump' requires exactly one table name\n{USAGE}")
++        print_documents(sorted_documents(get_table(data, rest[0])))
++
++    elif command == 'find':
++        if len(rest) < 2:
++            error(
++                "'find' requires a table name and at least one "
++                f"FIELD=VALUE pair\n{USAGE}"
++            )
++        table_name, *conditions = rest
++
++        parsed: list[tuple[str, Any]] = []
++        for condition in conditions:
++            field, separator, raw_value = condition.partition('=')
++            if not separator or not field:
++                error(
++                    f"invalid condition '{condition}': expected FIELD=VALUE"
++                )
++            parsed.append((field, parse_value(raw_value)))
++
++        table = get_table(data, table_name)
++        print_documents([
++            (doc_id, key, document)
++            for doc_id, key, document in sorted_documents(table)
++            if matches(document, parsed)
++        ])
++
++    else:
++        error(f"unknown command: {command}\n{USAGE}")
++
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

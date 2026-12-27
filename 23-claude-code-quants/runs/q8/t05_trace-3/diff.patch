@@ -1,0 +1,34 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..4136efb 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -207,6 +207,12 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
++
++                    # The cached next ID may now point at an ID that is
++                    # already taken, so drop it. Deriving the next ID from
++                    # the table contents again keeps auto-assigned IDs free
++                    # of collisions (same as ``Table.insert`` does).
++                    self._next_id = None
+                     continue
+ 
+                 # Generate new document ID for this document.
+@@ -220,8 +226,14 @@ class Table:
+                         ) + 1
+                     else:
+                         next_id = 1
+-                self._next_id = next_id
+-                doc_id = self._get_next_id()
++
++                # Never hand out an ID that the table (or an earlier document
++                # of this very batch) already uses.
++                while next_id in table:
++                    next_id += 1
++
++                self._next_id = next_id + 1
++                doc_id = next_id
+                 doc_ids.append(doc_id)
+                 table[doc_id] = dict(document)
+ 

@@ -1,0 +1,27 @@
+..FF.                                                                    [100%]
+=================================== FAILURES ===================================
+_______________________________ test_mixed_batch _______________________________
+
+    def test_mixed_batch():
+        db = TinyDB(storage=MemoryStorage)
+        db.insert({'n': 0})
+>       assert db.insert_multiple([{'n': 1}, Document({'n': 10}, doc_id=10), {'n': 11}]) == [2, 10, 11]
+E       assert [2, 10, 3] == [2, 10, 11]
+E         
+E         At index 2 diff: 3 != 11
+E         Use -v to get more diff
+
+hidden_t05_trace.py:43: AssertionError
+_______________ test_document_at_next_id_then_dict_both_survive ________________
+
+    def test_document_at_next_id_then_dict_both_survive():
+        db = TinyDB(storage=MemoryStorage)
+        db.insert({'n': 1})                       # next auto ID is now 2
+        ids = db.insert_multiple([Document({'n': 'explicit'}, doc_id=2), {'n': 'auto'}])
+>       assert ids[0] == 2 and ids[1] != 2
+E       assert (2 == 2 and 2 != 2)
+
+hidden_t05_trace.py:51: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t05_trace.py::test_mixed_batch - assert [2, 10, 3] == [2, 10, 11]
+FAILED hidden_t05_trace.py::test_document_at_next_id_then_dict_both_survive

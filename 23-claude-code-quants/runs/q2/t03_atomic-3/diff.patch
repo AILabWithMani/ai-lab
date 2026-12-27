@@ -1,0 +1,183 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..7696eef 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -5,6 +5,7 @@ import pytest
+ 
+ from tinydb import TinyDB, where, Query
+ from tinydb.middlewares import Middleware, CachingMiddleware
++from tinydb.operations import increment
+ from tinydb.storages import MemoryStorage, JSONStorage
+ from tinydb.table import Document
+ 
+@@ -981,3 +982,125 @@ def test_lambda_query():
+     query.is_cacheable = lambda: False
+     assert db.search(query) == [{'foo': 'bar'}]
+     assert not db._query_cache
++
++
++# --- Atomicity of failed updates -------------------------------------------
++# Storages that return references to their internal data from ``read()``
++# (MemoryStorage, CachingMiddleware) used to leak in-place mutations made by
++# a failed update into the stored data: documents updated before the failure
++# kept their changes, so a retry applied them twice. A failed update must
++# leave the data exactly as it was, with every storage.
++
++
++def _atomicity_db(tmp_path, kind):
++    if kind == 'memory':
++        return TinyDB(storage=MemoryStorage)
++    if kind == 'caching-memory':
++        return TinyDB(storage=CachingMiddleware(MemoryStorage))
++    if kind == 'json':
++        return TinyDB(tmp_path / 'atomicity.db', storage=JSONStorage)
++    # caching-json: flush the cache on close so disk holds the pre-failure state
++    return TinyDB(tmp_path / 'atomicity.db',
++                  storage=CachingMiddleware(JSONStorage))
++
++
++@pytest.mark.parametrize('kind', ['memory', 'caching-memory', 'json',
++                                  'caching-json'])
++def test_failed_update_leaves_data_unchanged(tmp_path, kind):
++    db = _atomicity_db(tmp_path, kind)
++
++    # The user's scenario: bulk-incrementing a field that is missing on one
++    # of the matched documents raises KeyError halfway through the update.
++    table = db.table('users')
++    table.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 0},
++        {'name': 'bob', 'active': True},  # missing 'visits' -> KeyError
++        {'name': 'carol', 'active': False, 'visits': 5},
++    ])
++    before = table.all()
++
++    with pytest.raises(KeyError):
++        table.update(increment('visits'), where('active') == True)
++
++    # The failed update left the data exactly as it was
++    assert table.all() == before
++
++    # Fix the missing field and retry: counts must be applied exactly once
++    table.update({'visits': 0}, doc_ids=[2])
++    table.update(increment('visits'), where('active') == True)
++
++    assert table.get(doc_id=1)['visits'] == 1
++    assert table.get(doc_id=2)['visits'] == 1
++    assert table.get(doc_id=3)['visits'] == 5
++
++
++@pytest.mark.parametrize('kind', ['memory', 'caching-memory', 'json',
++                                  'caching-json'])
++def test_failed_update_does_not_mutate_stored_documents(tmp_path, kind):
++    # Storages like MemoryStorage and CachingMiddleware return references to
++    # their internal data from ``read()``. The updater must not be able to
++    # mutate those objects in place, otherwise a failed update would leak
++    # its partial changes into the stored state.
++    db = _atomicity_db(tmp_path, kind)
++
++    table = db.table('users')
++    table.insert({'name': 'alice', 'visits': 0})
++
++    def transform(doc):
++        doc['visits'] += 1
++        raise ValueError('boom after the mutation')
++
++    with pytest.raises(ValueError):
++        table.update(transform, where('name') == 'alice')
++
++    assert table.get(doc_id=1) == {'name': 'alice', 'visits': 0}
++
++
++def test_failed_update_leaves_data_unchanged_when_write_fails():
++    # A failure while writing the updated data back to the storage must not
++    # leak the in-place mutations into the (shared) stored documents either.
++    class FlakyWriteStorage(MemoryStorage):
++        def __init__(self):
++            super().__init__()
++            self.fail = False
++
++        def write(self, data):
++            if self.fail:
++                raise IOError('write failed')
++            super().write(data)
++
++    storage = FlakyWriteStorage()
++    db = TinyDB(storage=lambda: storage)
++    table = db.table('users')
++    table.insert({'name': 'alice', 'visits': 0})
++
++    storage.fail = True
++    with pytest.raises(IOError):
++        table.update(increment('visits'), where('name') == 'alice')
++
++    assert table.get(doc_id=1) == {'name': 'alice', 'visits': 0}
++
++
++def test_failed_remove_leaves_data_unchanged():
++    # The removal path uses the same read-modify-write cycle as updates, so
++    # a failure there must leave the stored data untouched as well.
++    class FlakyWriteStorage(MemoryStorage):
++        def __init__(self):
++            super().__init__()
++            self.fail = False
++
++        def write(self, data):
++            if self.fail:
++                raise IOError('write failed')
++            super().write(data)
++
++    storage = FlakyWriteStorage()
++    db = TinyDB(storage=lambda: storage)
++    table = db.table('users')
++    table.insert_multiple([{'name': 'alice'}, {'name': 'bob'}])
++
++    storage.fail = True
++    with pytest.raises(IOError):
++        table.remove(doc_ids=[1])
++
++    assert table.all() == [{'name': 'alice'}, {'name': 'bob'}]
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..1e6d97f 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -874,12 +874,15 @@ class Table:
+                 # The table does not exist yet, so it is empty
+                 raw_table = {}
+ 
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
++            # Convert the document IDs to the document ID class and copy the
++            # documents. The copy is required for atomicity: some storages
++            # (e.g. MemoryStorage and CachingMiddleware) return references to
++            # their internal data from ``read()``, so in-place mutations made
++            # by the updater would persist even if the update fails halfway
++            # through. Working on copies guarantees that an update which
++            # raises leaves the stored data exactly as it was.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): dict(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 
+@@ -889,12 +892,17 @@ class Table:
+             # Convert the document IDs back to strings.
+             # This is required as some storages (most notably the JSON file
+             # format) don't support IDs other than strings.
+-            tables[self.name] = {
++            updated_table = {
+                 str(doc_id): doc
+                 for doc_id, doc in table.items()
+             }
+ 
+-            # Write the newly updated data back to the storage
++            # Write the newly updated data back to the storage. Build a copy
++            # of the tables dict rather than assigning into it: some storages
++            # (e.g. MemoryStorage and CachingMiddleware) share the object
++            # returned by ``read()``, so mutating it in place would leak the
++            # update into the stored data even if ``write()`` fails.
++            tables = {**tables, self.name: updated_table}
+             self._storage.write(tables)
+         except BaseException:
+             self._next_id = None

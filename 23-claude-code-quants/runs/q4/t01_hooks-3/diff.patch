@@ -1,0 +1,608 @@
+diff --git a/tests/test_hooks.py b/tests/test_hooks.py
+new file mode 100644
+index 0000000..b527d0b
+--- /dev/null
++++ b/tests/test_hooks.py
+@@ -0,0 +1,315 @@
++"""
++Tests for TinyDB change hooks (``TinyDB.on`` / ``TinyDB.off``).
++"""
++
++import sys
++
++import pytest
++
++from tinydb import TinyDB, where
++from tinydb.storages import MemoryStorage
++
++
++@pytest.fixture
++def events():
++    """Collect ``(event, table_name, doc_ids)`` tuples from hook callbacks."""
++    return []
++
++
++@pytest.fixture
++def hooked_db(events):
++    db = TinyDB(storage=MemoryStorage)
++    for event in ('insert', 'update', 'remove'):
++        db.on(event, lambda name, ids, ev=event: events.append((ev, name, ids)))
++    return db
++
++
++def test_invalid_event_name_raises(db: TinyDB):
++    with pytest.raises(ValueError):
++        db.on('delete', lambda table, doc_ids: None)
++
++    with pytest.raises(ValueError):
++        db.off('delete', lambda table, doc_ids: None)
++
++
++def test_insert_fires_with_new_id(hooked_db, events):
++    hooked_db.insert({'foo': 'bar'})
++
++    assert events == [('insert', '_default', [1])]
++
++
++def test_callbacks_fire_in_registration_order(events):
++    calls = []
++
++    db = TinyDB(storage=MemoryStorage)
++    db.on('insert', lambda name, ids: calls.append('first'))
++    db.on('insert', lambda name, ids: calls.append('second'))
++    db.on('insert', lambda name, ids: calls.append('third'))
++
++    db.insert({'foo': 'bar'})
++
++    assert calls == ['first', 'second', 'third']
++
++
++def test_insert_multiple_fires_once_with_all_ids(hooked_db, events):
++    hooked_db.insert_multiple([{'a': 1}, {'b': 2}, {'c': 3}])
++
++    assert events == [('insert', '_default', [1, 2, 3])]
++
++
++def test_update_by_condition_fires_with_updated_ids(hooked_db, events):
++    db = hooked_db
++    db.insert_multiple([{'val': 'x'}, {'val': 'y'}, {'val': 'x'}])
++    events.clear()
++
++    updated = db.update({'val': 'z'}, where('val') == 'x')
++
++    assert events == [('update', '_default', updated)]
++
++
++def test_update_by_doc_ids_fires(hooked_db, events):
++    hooked_db.insert_multiple([{'a': 1}, {'b': 2}])
++    events.clear()
++
++    hooked_db.update({'a': 9}, doc_ids=[1])
++
++    assert events == [('update', '_default', [1])]
++
++
++def test_update_multiple_fires_once(hooked_db, events):
++    hooked_db.insert_multiple([{'val': 1}, {'val': 2}])
++    events.clear()
++
++    db = hooked_db
++    updated = db.update_multiple(
++        [
++            ({'val': 10}, where('val') == 1),
++            ({'val': 20}, where('val') == 2),
++        ]
++    )
++
++    assert events == [('update', '_default', updated)]
++
++
++def test_upsert_fires_update_when_document_exists(hooked_db, events):
++    db = hooked_db
++    db.insert({'val': 'old'})
++    events.clear()
++
++    result = db.upsert({'val': 'new'}, where('val') == 'old')
++
++    assert result == [1]
++    assert events == [('update', '_default', [1])]
++
++
++def test_upsert_fires_insert_when_no_document_matches(hooked_db, events):
++    hooked_db.insert({'val': 'old'})
++    events.clear()
++
++    result = hooked_db.upsert({'val': 'fresh'}, where('val') == 'missing')
++
++    assert result == [2]
++    assert events == [('insert', '_default', [2])]
++
++
++def test_remove_by_condition_fires_with_removed_ids(hooked_db, events):
++    db = hooked_db
++    db.insert_multiple([{'val': 'x'}, {'val': 'y'}])
++    events.clear()
++
++    removed = db.remove(where('val') == 'x')
++
++    assert events == [('remove', '_default', removed)]
++
++
++def test_remove_by_doc_ids_fires(hooked_db, events):
++    hooked_db.insert_multiple([{'a': 1}, {'b': 2}])
++    events.clear()
++
++    db = hooked_db
++    removed = db.remove(doc_ids=[2])
++
++    assert events == [('remove', '_default', removed)]
++
++
++def test_truncate_fires_remove_with_all_ids(hooked_db, events):
++    hooked_db.insert_multiple([{'a': 1}, {'b': 2}])
++    events.clear()
++
++    hooked_db.truncate()
++
++    assert events == [('remove', '_default', [1, 2])]
++
++
++def test_noop_operations_fire_nothing(hooked_db, events):
++    db = hooked_db
++
++    # Update that matches no documents
++    db.update({'val': 'nope'}, where('val') == 'missing')
++    # Remove that matches no documents
++    db.remove(where('val') == 'missing')
++    # Remove of non-existent doc IDs
++    db.remove(doc_ids=[99])
++    # Truncate of an empty table
++    db.truncate()
++
++    assert events == []
++
++
++def test_raising_operations_fire_nothing(hooked_db, events):
++    db = hooked_db
++    db.insert_multiple([{'val': 1}, {'val': 2}])
++    events.clear()
++
++    # upsert without a query and without a doc_id raises ValueError
++    with pytest.raises(ValueError):
++        db.upsert({'val': 3})
++
++    assert events == []
++
++
++def test_hooks_apply_to_tables_opened_before_on(hooked_db, events):
++    db = hooked_db
++    tbl = db.table('early')
++    events.clear()
++
++    tbl.insert({'foo': 'bar'})
++
++    assert events == [('insert', 'early', [1])]
++
++
++def test_hooks_apply_to_every_table(hooked_db, events):
++    db = hooked_db
++    first = db.table('first')
++    second = db.table('second')
++
++    first.insert({'a': 1})
++    second.insert({'b': 0})
++    events.clear()
++
++    second.update({'a': 2}, doc_ids=[1])
++    second.remove(doc_ids=[1])
++
++    assert events == [
++        ('update', 'second', [1]),
++        ('remove', 'second', [1]),
++    ]
++
++
++def test_hooks_are_per_instance(events):
++    db1 = TinyDB(storage=MemoryStorage)
++    db2 = TinyDB(storage=MemoryStorage)
++
++    calls = []
++    db1.on('insert', lambda name, ids: calls.append(name))
++
++    db1.insert({'foo': 'bar'})
++    assert calls == ['_default']
++
++    # The second instance has its own hook registry and stays silent
++    db2.insert({'foo': 'baz'})
++    assert calls == ['_default']
++
++
++def test_off_unregisters_callback(hooked_db, events):
++    db = hooked_db
++
++    def extra(table_name, doc_ids):
++        events.append(('extra', table_name, doc_ids))
++
++    db.on('insert', extra)
++    db.insert({'foo': 'bar'})
++    assert ('extra', '_default', [1]) in events
++
++    events.clear()
++    db.off('insert', extra)
++    db.insert({'baz': 'qux'})
++
++    assert events == [('insert', '_default', [2])]
++
++
++def test_off_with_unregistered_callback_is_noop(hooked_db):
++    hooked_db.off('insert', lambda table, doc_ids: None)  # must not raise
++
++
++def test_failing_callback_does_not_break_operation_or_other_callbacks(events):
++    db = TinyDB(storage=MemoryStorage)
++
++    calls = []
++
++    def failing(table_name, doc_ids):
++        raise RuntimeError('hook exploded')
++
++    db.on('insert', failing)
++    db.on('insert', lambda name, ids: calls.append((name, ids)))
++
++    # The write itself succeeds despite the failing hook...
++    doc_id = db.insert({'foo': 'bar'})
++    assert doc_id == 1
++
++    # ...and subsequent callbacks still run
++    assert calls == [('_default', [1])]
++
++
++def test_failing_callback_reported_via_excepthook(monkeypatch, events):
++    db = TinyDB(storage=MemoryStorage)
++
++    reported = []
++    monkeypatch.setattr(
++        sys, 'excepthook', lambda *exc_info: reported.append(exc_info[0])
++    )
++
++    def failing(table_name, doc_ids):
++        raise RuntimeError('hook exploded')
++
++    db.on('insert', failing)
++    db.insert({'foo': 'bar'})
++
++    assert len(reported) == 1
++    assert issubclass(reported[0], RuntimeError)
++
++
++def test_hooks_survive_drop_tables(tmp_path):
++    db = TinyDB(storage=MemoryStorage)
++
++    events = []
++    db.on('insert', lambda name, ids: events.append((name, ids)))
++
++    db.insert({'foo': 'bar'})
++    db.drop_tables()
++
++    # Recreated tables are wired again by ``table()``
++    tbl = db.table('_default')
++    tbl.insert({'baz': 'qux'})
++
++    assert events == [('_default', [1]), ('_default', [1])]
++
++
++def test_standalone_table_without_hooks_is_silent():
++    from tinydb.table import Table
++
++    storage = MemoryStorage()
++    table = Table(storage, 'orphan')
++
++    # Writing on a table not owned by a TinyDB instance fires nothing
++    assert table.insert({'foo': 'bar'}) == 1
++    assert table.update({'foo': 'baz'}, doc_ids=[1]) == [1]
++    assert table.remove(doc_ids=[1]) == [1]
++
++
++def test_hooks_with_custom_table_class():
++    from tinydb.table import Table
++
++    class CustomTable(Table):
++        pass
++
++    db = TinyDB(storage=MemoryStorage)
++    db.table_class = CustomTable
++
++    events = []
++    db.on('insert', lambda name, ids: events.append((name, ids)))
++
++    tbl = db.table('custom')
++    tbl.insert({'foo': 'bar'})
++
++    assert events == [('custom', [1])]
+\ No newline at end of file
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..9a26b38 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,11 +2,12 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
+-from collections.abc import Iterator
++import sys
++from collections.abc import Callable, Iterator
+ 
+ from . import JSONStorage
+ from .storages import Storage
+-from .table import Table, Document
++from .table import HOOK_EVENTS, Table, Document
+ from .utils import with_typehint
+ 
+ # The table's base class. This is used to add type hinting from the Table
+@@ -97,6 +98,12 @@ class TinyDB(TableBase):
+         self._opened = True
+         self._tables: dict[str, Table] = {}
+ 
++        # Change hooks for this database instance: a mapping of event name to
++        # the list of callbacks registered for it, in registration order.
++        self._hooks: dict[str, list[Callable[[str, list], None]]] = {
++            event: [] for event in HOOK_EVENTS
++        }
++
+     def __repr__(self):
+ 
+         args = [
+@@ -128,10 +135,97 @@ class TinyDB(TableBase):
+             return self._tables[name]
+ 
+         table = self.table_class(self.storage, name, **kwargs)
++        self._wire_hooks(table)
+         self._tables[name] = table
+ 
+         return table
+ 
++    def _emit_hook(self, table_name: str, event: str, doc_ids: list) -> None:
++        """
++        Emit a change hook event for all registered callbacks.
++
++        This is called by table instances owned by this database when one of
++        their write operations has been stored successfully. Callbacks are
++        invoked in registration order as ``callback(table_name, doc_ids)``.
++
++        A single failing callback doesn't prevent the remaining ones from
++        running; exceptions are reported through :data:`sys.excepthook`
++        instead of breaking the write operation.
++        """
++        # Iterate over a copy so callbacks may register or unregister hooks
++        for callback in list(self._hooks.get(event, [])):
++            try:
++                callback(table_name, doc_ids)
++            except Exception:
++                sys.excepthook(*sys.exc_info())
++
++    def _wire_hooks(self, table: Table) -> None:
++        """
++        Connect a table instance to this database's change hooks.
++
++        The emit closure captures the table name, so hook callbacks receive
++        it as their first argument. Tables created before :meth:`on` was
++        called are wired by that method; tables not owned by a TinyDB
++        instance stay silent (their ``_hook_emit`` stays ``None``).
++        """
++
++        def emit(event: str, doc_ids: list) -> None:
++            self._emit_hook(table.name, event, doc_ids)
++
++        table._hook_emit = emit
++
++    def on(self, event: str, callback: Callable[[str, list], None]) -> None:
++        """
++        Register a change hook callback for an event.
++
++        After a write operation has been stored successfully, ``callback`` is
++        invoked as ``callback(table_name, doc_ids)`` with the IDs the
++        operation actually affected. Callbacks are called in registration
++        order, once per operation: for example ``insert_multiple`` fires
++        once with all new IDs, and ``upsert`` fires either ``'update'`` or
++        ``'insert'`` depending on what it did. Operations that changed
++        nothing or raised an error fire no hooks at all.
++
++        Hooks apply to every table of this database, including tables opened
++        before this method was called. They belong to this TinyDB instance
++        only.
++
++        :param event: one of ``'insert'``, ``'update'`` or ``'remove'``
++        :param callback: a callable accepting ``(table_name, doc_ids)``
++        """
++        if event not in HOOK_EVENTS:
++            raise ValueError(
++                f"Invalid hook event: {event!r}. "
++                f"Expected one of: {', '.join(sorted(HOOK_EVENTS))}"
++            )
++
++        self._hooks[event].append(callback)
++
++        # Wire tables that were created before this registration, so hooks
++        # apply to them as well
++        for table in self._tables.values():
++            self._wire_hooks(table)
++
++    def off(self, event: str, callback: Callable[[str, list], None]) -> None:
++        """
++        Unregister a change hook callback previously added via :meth:`on`.
++
++        Does nothing if the callback isn't registered for this event.
++
++        :param event: one of ``'insert'``, ``'update'`` or ``'remove'``
++        :param callback: the callback to unregister
++        """
++        if event not in HOOK_EVENTS:
++            raise ValueError(
++                f"Invalid hook event: {event!r}. "
++                f"Expected one of: {', '.join(sorted(HOOK_EVENTS))}"
++            )
++
++        try:
++            self._hooks[event].remove(callback)
++        except ValueError:
++            pass
++
+     def tables(self) -> set[str]:
+         """
+         Get the names of all tables in the database.
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..e24605f 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -19,6 +19,10 @@ from .utils import LRUCache
+ 
+ __all__ = ('Document', 'Table')
+ 
++#: The write events a table can emit change hooks for. Validated by
++#: :meth:`tinydb.database.TinyDB.on` / ``TinyDB.off``.
++HOOK_EVENTS = frozenset({'insert', 'update', 'remove'})
++
+ 
+ class Document(dict):
+     """
+@@ -109,6 +113,13 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Change hook support: set by ``TinyDB.table()`` to a callable that
++        # emits an event for this table. Tables not owned by a TinyDB instance
++        # (or created before hooks were wired) simply don't have it, so writes
++        # on them stay silent.
++        self._hook_emit: Optional[Callable[[str, list], None]] = None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -175,6 +186,8 @@ class Table:
+         # See below for details on ``Table._update``
+         self._update_table(updater)
+ 
++        self._emit('insert', [doc_id])
++
+         return doc_id
+ 
+     def insert_multiple(self, documents: Iterable[Mapping]) -> list[int]:
+@@ -231,6 +244,10 @@ class Table:
+         # See below for details on ``Table._update``
+         self._update_table(updater)
+ 
++        # Fire once for the whole operation, with all inserted IDs
++        if doc_ids:
++            self._emit('insert', list(doc_ids))
++
+         return doc_ids
+ 
+     def all(self) -> list[Document]:
+@@ -516,6 +533,8 @@ class Table:
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
+ 
++            self._emit('update', updated_ids)
++
+             return updated_ids
+ 
+         elif cond is not None:
+@@ -545,6 +564,8 @@ class Table:
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
+ 
++            self._emit('update', updated_ids)
++
+             return updated_ids
+ 
+         else:
+@@ -564,6 +585,8 @@ class Table:
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
+ 
++            self._emit('update', updated_ids)
++
+             return updated_ids
+ 
+     def update_multiple(
+@@ -616,6 +639,8 @@ class Table:
+         # Perform the update operation (see _update_table for details)
+         self._update_table(updater)
+ 
++        self._emit('update', updated_ids)
++
+         return updated_ids
+ 
+     def upsert(self, document: Mapping, cond: Optional[QueryLike] = None) -> list[int]:
+@@ -701,6 +726,8 @@ class Table:
+             # Perform the remove operation
+             self._update_table(updater)
+ 
++            self._emit('remove', removed_ids)
++
+             return removed_ids
+ 
+         if cond is not None:
+@@ -731,6 +758,8 @@ class Table:
+             # Perform the remove operation
+             self._update_table(updater)
+ 
++            self._emit('remove', removed_ids)
++
+             return removed_ids
+ 
+         raise RuntimeError('Use truncate() to remove all documents')
+@@ -740,12 +769,22 @@ class Table:
+         Truncate the table by removing all documents.
+         """
+ 
++        # Collect the IDs that are about to be removed, so we can emit a
++        # ``remove`` change hook event with them after the write succeeded
++        removed_ids: list[int] = []
++
++        def updater(table: dict):
++            removed_ids.extend(table.keys())
++            table.clear()
++
+         # Update the table by resetting all data
+-        self._update_table(lambda table: table.clear())
++        self._update_table(updater)
+ 
+         # Reset document ID counter
+         self._next_id = None
+ 
++        self._emit('remove', removed_ids)
++
+     def count(self, cond: QueryLike) -> int:
+         """
+         Count the documents matching a query.
+@@ -841,6 +880,28 @@ class Table:
+ 
+         return table
+ 
++    def _emit(self, event: str, doc_ids: list) -> None:
++        """
++        Emit a change hook event for this table.
++
++        Called after a write operation has been stored successfully. No-ops
++        when the table isn't wired to a TinyDB instance (or no callback is
++        registered for the event), and when the operation affected no
++        documents at all -- an operation that changed nothing fires nothing.
++        A single failing callback doesn't prevent the remaining ones from
++        running; exceptions are reported through :data:`sys.excepthook`
++        instead of breaking the write operation.
++        """
++        if not doc_ids:
++            return
++
++        emit = self._hook_emit
++
++        if emit is None:
++            return
++
++        emit(event, doc_ids)
++
+     def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+         """
+         Perform a table update operation.

@@ -1,0 +1,30 @@
+{
+ "steps": 98,
+ "calls": {
+  "Bash": 76,
+  "Read": 18,
+  "Edit": 4
+ },
+ "tool_errors": 4,
+ "errors_by_tool": {
+  "Bash": 4
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 1, in <module>\nImportError: cannot import name 'Document' from 'tinydb' (/tmp/ailab23-q3-t05_trace-2-cspdojc6/repo/tinydb/__init__.py)"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n1\n[3, 4, 5]\nTraceback (most recent call last):\n  File \"<stdin>\", line 8, in <module>\nKeyError: 'table'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 6, in <module>\nIndexError: list index out of range"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 5, in <module>\nTypeError: TinyDB.table() missing 1 required positional argument: 'name'"
+  }
+ ]
+}

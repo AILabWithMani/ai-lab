@@ -1,0 +1,117 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..b148257 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -330,6 +330,82 @@ def test_update_returns_ids(db: TinyDB):
+     assert db.update({'char': 'b'}, where('int') == 1) == [1, 2]
+ 
+ 
++def test_failed_update_leaves_data_unchanged(db: TinyDB):
++    # A bulk update that raises partway through must not leave partially
++    # applied changes behind. This is most visible with storages that return
++    # their live internal state from ``read()`` (CachingMiddleware,
++    # MemoryStorage): without copy-on-write, documents mutated before the
++    # failure would persist and a retried update would double-apply them.
++    def increment(field):
++        def transform(doc):
++            doc[field] += 1
++
++        return transform
++
++    db.drop_tables()
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 0},
++        {'name': 'carol', 'active': True, 'visits': 5},
++        # No 'visits' field: the update crashes here, after earlier docs
++        # have already been incremented
++        {'name': 'bob', 'active': True},
++    ])
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    # Nothing changed, not even for the documents processed before the crash
++    assert db.all() == [
++        {'name': 'alice', 'active': True, 'visits': 0},
++        {'name': 'carol', 'active': True, 'visits': 5},
++        {'name': 'bob', 'active': True},
++    ]
++
++    # After fixing the data, a re-run increments every active user exactly once
++    db.update({'visits': 0}, where('name') == 'bob')
++    db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert {d['name']: d['visits'] for d in db.all()} == {
++        'alice': 1,
++        'carol': 6,
++        'bob': 1,
++    }
++
++
++def test_failed_update_with_caching_middleware(tmp_path):
++    # Same atomicity guarantee through CachingMiddleware: the failed update
++    # must not corrupt the middleware's cache, so a retried update applies
++    # exactly once. Also verifies the on-disk file is untouched by the
++    # failure (the cache was never flushed with partial changes).
++    from tinydb.operations import increment
++
++    path = tmp_path / 'test.db'
++    db = TinyDB(path, storage=CachingMiddleware(JSONStorage))
++
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 0},
++        {'name': 'bob', 'active': True},
++    ])
++    db._storage.flush()
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert db.all() == [
++        {'name': 'alice', 'active': True, 'visits': 0},
++        {'name': 'bob', 'active': True},
++    ]
++
++    db.update({'visits': 0}, where('name') == 'bob')
++    db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert {d['name']: d['visits'] for d in db.all()} == {
++        'alice': 1,
++        'bob': 1,
++    }
++    db.close()
++
++
+ def test_update_transform(db: TinyDB):
+     def increment(field):
+         def transform(el):
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..653bd50 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,8 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy as copy_module
++
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -878,8 +880,15 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            #
++            # The documents are deep-copied before being passed to the updater
++            # (copy-on-write): storages like CachingMiddleware or MemoryStorage
++            # return their *live* internal data from ``read()``, so without
++            # copying, a failing updater would leave partially-applied changes
++            # behind in the storage's state (see issue #657 follow-up). On
++            # success the updated copies are written back via ``write()``.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): copy_module.deepcopy(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 

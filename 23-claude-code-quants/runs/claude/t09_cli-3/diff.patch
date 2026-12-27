@@ -1,0 +1,298 @@
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+new file mode 100644
+index 0000000..4c8b7ed
+--- /dev/null
++++ b/tests/test_cli.py
+@@ -0,0 +1,130 @@
++import json
++import os
++import subprocess
++import sys
++
++import pytest
++
++from tinydb import TinyDB
++from tinydb.__main__ import main
++
++
++@pytest.fixture
++def db_path(tmp_path):
++    path = str(tmp_path / 'db.json')
++    db = TinyDB(path)
++    users = db.table('users')
++    users.insert({'name': 'Tom', 'age': 30, 'active': True,
++                  'address': {'city': 'Paris'}, 'tags': ['a']})
++    users.insert({'name': 'Ann', 'age': 25, 'active': False,
++                  'address': {'city': 'Rome'}, 'tags': []})
++    users.insert({'name': 'Bob', 'age': 1, 'active': 1,
++                  'address': {'city': 'Paris'}})
++    db.table('zeta').insert({'x': 1})
++    db.close()
++    return path
++
++
++def run(capsys, *args):
++    code = main(list(args))
++    out, err = capsys.readouterr()
++    return code, out, err
++
++
++def test_tables(db_path, capsys):
++    assert run(capsys, db_path, 'tables') == (0, 'users\nzeta\n', '')
++
++
++def test_count(db_path, capsys):
++    assert run(capsys, db_path, 'count', 'users')[:2] == (0, '3\n')
++    assert run(capsys, db_path, 'count', 'nope')[:2] == (0, '0\n')
++
++
++def test_dump(db_path, capsys):
++    code, out, _ = run(capsys, db_path, 'dump', 'zeta')
++    assert code == 0
++    assert json.loads(out) == [{'x': 1, '_id': 1}]
++    assert json.loads(run(capsys, db_path, 'dump', 'nope')[1]) == []
++
++
++def test_dump_id_order(tmp_path, capsys):
++    path = tmp_path / 'db.json'
++    path.write_text(json.dumps({'t': {'10': {'n': 10}, '2': {'n': 2},
++                                      '1': {'n': 1}}}))
++    out = run(capsys, str(path), 'dump', 't')[1]
++    assert [d['_id'] for d in json.loads(out)] == [1, 2, 10]
++
++
++@pytest.mark.parametrize('conds, names', [
++    (['name=Tom'], ['Tom']),
++    (['age=30'], ['Tom']),
++    (['age="30"'], []),
++    (['active=true'], ['Tom']),
++    (['active=1'], ['Bob']),
++    (['tags=["a"]'], ['Tom']),
++    (['address.city=Paris'], ['Tom', 'Bob']),
++    (['address.city=Paris', 'age=1'], ['Bob']),
++    (['address.zip=1'], []),
++    (['name.first=Tom'], []),
++])
++def test_find(db_path, capsys, conds, names):
++    code, out, _ = run(capsys, db_path, 'find', 'users', *conds)
++    assert code == 0
++    assert [d['name'] for d in json.loads(out)] == names
++
++
++def test_find_value_with_equals(tmp_path, capsys):
++    path = tmp_path / 'db.json'
++    path.write_text(json.dumps({'t': {'1': {'q': 'a=b'}}}))
++    out = run(capsys, str(path), 'find', 't', 'q=a=b')[1]
++    assert json.loads(out) == [{'q': 'a=b', '_id': 1}]
++
++
++def test_empty_file(tmp_path, capsys):
++    path = tmp_path / 'db.json'
++    path.write_text('')
++    assert run(capsys, str(path), 'tables')[:2] == (0, '')
++    assert run(capsys, str(path), 'count', 't')[:2] == (0, '0\n')
++
++
++def test_missing_file(tmp_path, capsys):
++    path = str(tmp_path / 'missing.json')
++    code, out, err = run(capsys, path, 'tables')
++    assert code == 2 and out == '' and err
++    assert not os.path.exists(path)
++
++
++@pytest.mark.parametrize('args', [
++    ['bogus'],
++    [],
++    ['count'],
++    ['count', 'a', 'b'],
++    ['find', 'users'],
++    ['find', 'users', 'novalue'],
++    ['find', 'users', '=1'],
++])
++def test_usage_errors(db_path, capsys, args):
++    with pytest.raises(SystemExit) as exc:
++        main([db_path, *args])
++    assert exc.value.code == 2
++    out, err = capsys.readouterr()
++    assert out == '' and err
++
++
++def test_never_modifies(db_path, capsys):
++    before = open(db_path, 'rb').read()
++    mtime = os.stat(db_path).st_mtime_ns
++    for args in (['tables'], ['count', 'new'], ['dump', 'new'],
++                 ['find', 'new', 'a=1'], ['dump', 'users']):
++        run(capsys, db_path, *args)
++    assert open(db_path, 'rb').read() == before
++    assert os.stat(db_path).st_mtime_ns == mtime
++
++
++def test_module_entry_point(db_path):
++    result = subprocess.run([sys.executable, '-m', 'tinydb', db_path,
++                             'count', 'users'], capture_output=True, text=True)
++    assert result.returncode == 0 and result.stdout == '3\n'
++    result = subprocess.run([sys.executable, '-m', 'tinydb', db_path, 'nope'],
++                            capture_output=True, text=True)
++    assert result.returncode == 2 and result.stderr
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..9eb1e32
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,156 @@
++"""
++Read-only command-line interface for inspecting a TinyDB database file.
++
++Usage::
++
++    python -m tinydb FILE tables
++    python -m tinydb FILE count TABLE
++    python -m tinydb FILE dump TABLE
++    python -m tinydb FILE find TABLE FIELD=VALUE [FIELD=VALUE ...]
++
++The database file is opened in read-only mode and is never created or
++modified.
++"""
++
++import argparse
++import json
++import os
++import sys
++from typing import Any, Optional
++
++from .database import TinyDB
++from .storages import JSONStorage
++from .table import Document
++
++#: Exit status for usage errors (bad arguments, unknown command, missing file)
++EXIT_USAGE = 2
++
++_MISSING = object()
++
++
++def _build_parser() -> argparse.ArgumentParser:
++    parser = argparse.ArgumentParser(
++        prog='python -m tinydb',
++        description='Inspect a TinyDB database file (read-only).',
++    )
++    parser.add_argument('file', metavar='FILE', help='the database file')
++
++    commands = parser.add_subparsers(dest='command', metavar='COMMAND')
++    commands.required = True
++
++    commands.add_parser('tables', help='list table names')
++
++    count = commands.add_parser('count', help='count documents in a table')
++    count.add_argument('table', metavar='TABLE')
++
++    dump = commands.add_parser('dump', help='print all documents as JSON')
++    dump.add_argument('table', metavar='TABLE')
++
++    find = commands.add_parser(
++        'find', help='print documents whose fields equal the given values'
++    )
++    find.add_argument('table', metavar='TABLE')
++    find.add_argument(
++        'conditions', metavar='FIELD=VALUE', nargs='+',
++        help='VALUE is parsed as JSON if valid, otherwise used as a string; '
++             'FIELD may be a dotted path into nested objects',
++    )
++
++    return parser
++
++
++def _parse_condition(
++    parser: argparse.ArgumentParser, text: str
++) -> tuple[list[str], Any]:
++    field, sep, raw = text.partition('=')
++    if not sep or not field:
++        parser.error(f'invalid condition {text!r}: expected FIELD=VALUE')
++
++    try:
++        value = json.loads(raw)
++    except ValueError:
++        value = raw
++
++    return field.split('.'), value
++
++
++def _lookup(doc: Any, path: list[str]) -> Any:
++    for key in path:
++        if not isinstance(doc, dict) or key not in doc:
++            return _MISSING
++        doc = doc[key]
++    return doc
++
++
++def _json_equal(a: Any, b: Any) -> bool:
++    """
++    Compare two JSON values without Python's ``True == 1`` conflation.
++    """
++    if isinstance(a, bool) or isinstance(b, bool):
++        return type(a) is type(b) and a == b
++    if isinstance(a, list) and isinstance(b, list):
++        return len(a) == len(b) and all(map(_json_equal, a, b))
++    if isinstance(a, dict) and isinstance(b, dict):
++        return a.keys() == b.keys() and all(_json_equal(a[k], b[k]) for k in a)
++    if isinstance(a, (list, dict)) or isinstance(b, (list, dict)):
++        return False
++    return a == b
++
++
++def _documents(db: TinyDB, name: str) -> list[Document]:
++    # A table that doesn't exist reads as empty
++    return sorted(db.table(name), key=lambda doc: doc.doc_id)
++
++
++def _to_json(docs: list[Document]) -> str:
++    return json.dumps([{**doc, '_id': doc.doc_id} for doc in docs], indent=2)
++
++
++def main(argv: Optional[list[str]] = None) -> int:
++    parser = _build_parser()
++    args = parser.parse_args(argv)
++
++    conditions = [
++        _parse_condition(parser, text)
++        for text in getattr(args, 'conditions', [])
++    ]
++
++    if not os.path.isfile(args.file):
++        print(f'{parser.prog}: error: no such database file: {args.file}',
++              file=sys.stderr)
++        return EXIT_USAGE
++
++    try:
++        db = TinyDB(args.file, storage=JSONStorage, access_mode='r')
++    except OSError as e:
++        print(f'{parser.prog}: error: cannot open {args.file}: {e}',
++              file=sys.stderr)
++        return EXIT_USAGE
++
++    try:
++        if args.command == 'tables':
++            for name in sorted(db.tables()):
++                print(name)
++        elif args.command == 'count':
++            print(len(_documents(db, args.table)))
++        elif args.command == 'dump':
++            print(_to_json(_documents(db, args.table)))
++        elif args.command == 'find':
++            matches = [
++                doc for doc in _documents(db, args.table)
++                if all(_json_equal(_lookup(doc, path), value)
++                       for path, value in conditions)
++            ]
++            print(_to_json(matches))
++    except ValueError as e:
++        print(f'{parser.prog}: error: {args.file} is not a valid database: {e}',
++              file=sys.stderr)
++        return 1
++    finally:
++        db.close()
++
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())

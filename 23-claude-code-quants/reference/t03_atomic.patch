@@ -1,0 +1,42 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..fcc9128 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -481,14 +482,20 @@ class Table:
+         """
+ 
+         # Define the function that will perform the update
++        # Work on a deep copy of each document: storages like MemoryStorage
++        # and CachingMiddleware hand out the live data, so mutating it in
++        # place would leave a half-applied update behind if a later
++        # document makes the update raise.
+         if callable(fields):
+             def perform_update(table, doc_id):
+                 # Update documents by calling the update function provided by
+                 # the user
++                table[doc_id] = copy.deepcopy(table[doc_id])
+                 fields(table[doc_id])
+         else:
+             def perform_update(table, doc_id):
+                 # Update documents by setting all fields from the provided data
++                table[doc_id] = copy.deepcopy(table[doc_id])
+                 table[doc_id].update(fields)
+ 
+         if doc_ids is not None:
+@@ -580,6 +587,8 @@ class Table:
+ 
+         # Define the function that will perform the update
+         def perform_update(fields, table, doc_id):
++            # See ``update``: never mutate the stored document in place
++            table[doc_id] = copy.deepcopy(table[doc_id])
+             if callable(fields):
+                 # Update documents by calling the update function provided
+                 # by the user
