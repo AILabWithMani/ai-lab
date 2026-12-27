@@ -1,0 +1,47 @@
+{
+ "steps": 181,
+ "calls": {
+  "Bash": 56,
+  "Read": 85,
+  "Edit": 39,
+  "Write": 1
+ },
+ "tool_errors": 8,
+ "errors_by_tool": {
+  "Bash": 8
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 11, in <module>\n  File \"/tmp/ailab23-q3-t06_perf-2-cv5pn4kf/repo/tinydb/database.py\", line 103, in __repr__\n    f'tables={list(self.tables())}',\n                   ^^^^^^^^^^^^^\n  File \"/tmp/ailab23-q3-t06_perf-2-cv5pn4kf/repo/ti"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ndb._storage: <tinydb.middlewares.CachingMiddleware object at 0xf57212bfa2d0>\ntype(db._storage): <class 'tinydb.middlewares.CachingMiddleware'>\n\n--- Table info ---\ntable.__dict__: Traceback (most recent call last):\n  File \"<stdin>\", line 12, in <module>\n  File \"/tmp/ailab23-q3-t06_perf-2-"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nHas _storage: True\n_storage from __dict__: Traceback (most recent call last):\n  File \"<stdin>\", line 12, in <module>\n  File \"/tmp/ailab23-q3-t06_perf-2-cv5pn4kf/repo/tinydb/database.py\", line 103, in __repr__\n    f'tables={list(self.tables())}',\n                   ^^^^^^^^^^^^^\n  File \"/"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"/tmp/ailab23-q3-t06_perf-2-cv5pn4kf/repo/tinydb/table.py\", line 255, in all\n    return list(iter(self))\n           ^^^^^^^^^^^^^^^^\n  File \"/tmp/ailab23-q3-t06_perf-2-cv5pn4kf/repo/tinydb/table.py\", line 78"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nmiddleware: <tinydb.middlewares.CachingMiddleware object at 0xf1c5e41fa480>\ntype(middleware): <class 'tinydb.middlewares.CachingMiddleware'>\n\ndb._storage: <tinydb.middlewares.CachingMiddleware object at 0xf1c5e41fa480>\ntype(db._storage): <class 'tinydb.middlewares.CachingMiddleware'>\nid("
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 2, in <module>\nModuleNotFoundError: No module named 'tinydb'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nBenchmark: O(1) insert performance with CachingMiddleware\n============================================================\nRecords     0- 4999: 0.642s\nRecords  5000- 9999: 2.023s\nRecords 10000-14999: 3.495s\nRecords 15000-19999: 4.900s\nRecords 20000-24999: 6.629s\nRecords 25000-29999: 8.223s\n\n"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nNameError: name 'MemoryStorage' is not defined"
+  }
+ ]
+}

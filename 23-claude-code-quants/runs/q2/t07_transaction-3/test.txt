@@ -1,0 +1,65 @@
+.F..F..                                                                  [100%]
+=================================== FAILURES ===================================
+__________________ test_rollback_leaves_everything_as_before ___________________
+
+    def test_rollback_leaves_everything_as_before():
+        db = seeded()
+        s = db.storage
+        assert len(db.search(Q.n >= 1)) == 2            # cached before
+        before, w0 = state(db), s.writes
+        err = RuntimeError('boom')
+        with pytest.raises(RuntimeError) as info:
+            with db.transaction():
+                db.insert({'name': 'Max', 'n': 3})
+                db.update(increment('n'))               # in-place change of every doc
+                db.update({'name': 'TOM'}, doc_ids=[1])
+                db.remove(doc_ids=[2])
+                db.table('log').truncate()
+                db.table('fresh').insert({'x': 1})
+                db.drop_table('log')
+                assert len(db.search(Q.n >= 1)) == 2    # cached inside
+                raise err
+        assert info.value is err
+        assert s.writes == w0
+        assert state(db) == before
+        assert db.tables() == {'_default', 'log'}
+        assert len(db.search(Q.n >= 1)) == 2
+>       assert [d['n'] for d in db.search(Q.n >= 1)] == [1, 2]
+E       assert [2, 4] == [1, 2]
+E         
+E         At index 0 diff: 2 != 1
+E         Use -v to get more diff
+
+hidden_t07_transaction.py:81: AssertionError
+____________________ test_transaction_belongs_to_its_thread ____________________
+
+    def test_transaction_belongs_to_its_thread():
+        db = seeded()
+        errors = []
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Max', 'n': 3})
+                    assert db.count(Q.name == 'Max') == 1
+                    assert len(db.search(Q.n >= 1)) == 3
+                    inside.set()
+                    finish.wait(10)
+                    assert db.count(Q.name == 'Max') == 1
+            except BaseException as e:                       # noqa
+                errors.append(e)
+    
+        assert len(db.search(Q.n >= 1)) == 2
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        # other threads don't see uncommitted writes, and reading doesn't block
+>       assert in_thread(lambda: db.count(Q.name == 'Max')) == 0
+E       assert 1 == 0
+E        +  where 1 = in_thread(<function test_transaction_belongs_to_its_thread.<locals>.<lambda> at 0xe50e6022a660>)
+
+hidden_t07_transaction.py:155: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t07_transaction.py::test_rollback_leaves_everything_as_before
+FAILED hidden_t07_transaction.py::test_transaction_belongs_to_its_thread - as...

@@ -1,0 +1,120 @@
+diff --git a/tests/test_basic.py b/tests/test_basic.py
+index 896a423..717d3af 100644
+--- a/tests/test_basic.py
++++ b/tests/test_basic.py
+@@ -1,5 +1,7 @@
++import pytest
++
+ from tinyshop.cart import Cart
+-from tinyshop.prices import discount
++from tinyshop.prices import CODES, calc_tax, discount
+ 
+ 
+ def test_add_one():
+@@ -12,3 +14,60 @@ def test_discount_rounds_to_nearest_cent():
+     # 19.99 with 10% off is 17.991 -> 17.99; 2.25 with 5% off is 2.1375 -> 2.14
+     assert discount(19.99, 0.10) == 17.99
+     assert discount(2.25, 0.05) == 2.14
++
++
++def test_total_without_code():
++    c = Cart()
++    c.add("apple", 3)  # 1.50
++    assert c.total() == round(1.50 + calc_tax(1.50), 2)
++
++
++def test_apply_code_case_insensitive_and_stripped():
++    for code in ("save10", "SAVE10", "  save10  ", " Save10\t"):
++        c = Cart()
++        c.add("apple")
++        c.apply_code(code)
++        assert c.code == "SAVE10"
++
++
++def test_unknown_code_raises():
++    c = Cart()
++    with pytest.raises(ValueError):
++        c.apply_code("NOPE")
++
++
++def test_second_code_replaces_first():
++    c = Cart()
++    c.add("apple")
++    c.apply_code("SAVE10")
++    c.apply_code("HALF")
++    assert c.code == "HALF"
++    # 0.50 with 50% off -> 0.25 subtotal; tax 0.02 -> total 0.27
++    assert c.total() == 0.27
++
++
++def test_discount_applies_before_tax():
++    # coffee = 7.99, HALF: discounted subtotal 4.00 (3.995 rounds to 4.00),
++    # tax on the discounted amount = 0.32 -> total 4.32
++    c = Cart()
++    c.add("coffee")
++    c.apply_code("HALF")
++    assert c.total() == round(4.00 + calc_tax(4.00), 2) == 4.32
++
++
++def test_total_rounds_to_cents():
++    # eggs = 3.10 with WELCOME5: 3.10 * 0.95 = 2.945 -> round-half-even -> 2.94;
++    # tax on 2.94 is 0.24 (0.2352) -> total 3.18
++    c = Cart()
++    c.add("eggs")
++    c.apply_code("WELCOME5")
++    assert c.total() == 3.18
++
++
++def test_all_codes_work():
++    for code in CODES:
++        c = Cart()
++        c.add("bread", 2)
++        c.apply_code(code)
++        sub = round(4.50 * (1 - CODES[code]), 2)
++        assert c.total() == round(sub + calc_tax(sub), 2)
+diff --git a/tinyshop/cart.py b/tinyshop/cart.py
+index e73543a..09c65ad 100644
+--- a/tinyshop/cart.py
++++ b/tinyshop/cart.py
+@@ -1,10 +1,11 @@
+ """A shopping cart."""
+-from .prices import price_of, calc_tax
++from .prices import CODES, price_of, calc_tax
+ 
+ 
+ class Cart:
+     def __init__(self):
+         self.items = {}
++        self.code = None
+ 
+     def add(self, item, qty=1):
+         self.items[item] = self.items.get(item, 0) + qty
+@@ -13,8 +14,17 @@ class Cart:
+         del self.items[item]
+ 
+     def subtotal(self):
+-        return round(sum(price_of(item) for item in self.items), 2)
++        return round(sum(price_of(item) * qty for item, qty in self.items.items()), 2)
++
++    def apply_code(self, code):
++        """Apply a discount code; applying another replaces the first."""
++        key = code.strip().upper()
++        if key not in CODES:
++            raise ValueError(f"unknown discount code: {code!r}")
++        self.code = key
+ 
+     def total(self):
+         sub = self.subtotal()
++        if self.code is not None:
++            sub = round(sub * (1 - CODES[self.code]), 2)
+         return round(sub + calc_tax(sub), 2)
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..6b18e9f 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -16,4 +16,4 @@ def calc_tax(amount):
+ 
+ 
+ def discount(amount, rate):
+-    return int(amount * (1 - rate) * 100) / 100
++    return round(amount * (1 - rate), 2)

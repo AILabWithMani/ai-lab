@@ -1,0 +1,175 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..377bfc0 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -15,7 +15,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, freeze
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -109,11 +109,76 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++        # field path -> {frozen value: [doc_id, ...]} or None when it must be
++        # rebuilt (any write marks every index stale)
++        self._indexes: dict[tuple, Optional[dict]] = {}
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+             self._update_table(lambda table: table.clear())
+ 
++    @staticmethod
++    def _index_path(field) -> tuple:
++        return (field,) if isinstance(field, str) else tuple(field)
++
++    def create_index(self, field) -> None:
++        """
++        Index ``field`` (a name, or a sequence of names for a nested path):
++        equality queries on it, alone or inside ``&``, skip the full scan.
++        """
++        self._indexes[self._index_path(field)] = None
++
++    def drop_index(self, field) -> None:
++        self._indexes.pop(self._index_path(field), None)
++
++    def _build_index(self, path: tuple, table: Mapping) -> Optional[dict]:
++        index: dict = {}
++        for doc_id, doc in table.items():
++            value = doc
++            try:
++                for part in path:
++                    value = value[part]
++            except (KeyError, TypeError, IndexError):
++                continue
++            key = freeze(value)
++            try:
++                index.setdefault(key, []).append(doc_id)
++            except TypeError:
++                return None     # unhashable value: this index can't be used
++        return index
++
++    def _candidates(self, cond, table: Mapping) -> Optional[list]:
++        """Raw doc IDs that may match ``cond`` (table order), or None to scan."""
++        hashval = getattr(cond, '_hash', None)
++        if not self._indexes or not isinstance(hashval, tuple) or not hashval:
++            return None
++        if hashval[0] == '==':
++            parts = [hashval]
++        elif hashval[0] == 'and':
++            parts = [h for h in hashval[1] if isinstance(h, tuple) and h and h[0] == '==']
++        else:
++            return None
++        for _, path, value in (h for h in parts if len(h) == 3):
++            if path not in self._indexes:
++                continue
++            index = self._indexes[path]
++            if index is None:
++                index = self._indexes[path] = self._build_index(path, table)
++                if index is None:
++                    self._indexes[path] = None
++                    continue
++            try:
++                return index.get(value, [])
++            except TypeError:
++                continue
++        return None
++
++    def _matching(self, cond, table: Mapping):
++        """(raw doc_id, doc) pairs matching ``cond``, in table order."""
++        ids = self._candidates(cond, table)
++        items = table.items() if ids is None else ((i, table[i]) for i in ids if i in table)
++        return ((doc_id, doc) for doc_id, doc in items if cond(doc))
++
+     def __repr__(self):
+         args = [
+             'name={!r}'.format(self.name),
+@@ -161,19 +226,42 @@ class Table:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
+-        # Now, we update the table and add the document
+-        def updater(table: dict):
+-            if doc_id in table:
+-                raise ValueError(f'Document with ID {str(doc_id)} '
+-                                 f'already exists')
++        # Add the document straight to the stored (string-keyed) table:
++        # ``_update_table`` would rebuild the whole table, which makes one
++        # insert O(table size).
++        try:
++            tables = self._storage.read()
++            if tables is None:
++                tables = {}
++            raw_table = tables.setdefault(self.name, {})
++            key = str(doc_id)
++            if key in raw_table:
++                raise ValueError(f'Document with ID {key} already exists')
+ 
+             # By calling ``dict(document)`` we convert the data we got to a
+             # ``dict`` instance even if it was a different class that
+             # implemented the ``Mapping`` interface
+-            table[doc_id] = dict(document)
++            raw_table[key] = dict(document)
++            try:
++                self._storage.write(tables)
++            except BaseException:
++                raw_table.pop(key, None)
++                raise
++        except BaseException:
++            self._next_id = None
++            raise
+ 
+-        # See below for details on ``Table._update``
+-        self._update_table(updater)
++        self.clear_cache()
++        # Keep built indexes up to date instead of rebuilding them: a new
++        # document goes last in table order
++        for path, index in self._indexes.items():
++            if index is not None:
++                one = self._build_index(path, {key: raw_table[key]})
++                if one is None:
++                    self._indexes[path] = None
++                else:
++                    for value, ids in one.items():
++                        index.setdefault(value, []).extend(ids)
+ 
+         return doc_id
+ 
+@@ -272,8 +360,7 @@ class Table:
+         # to the document class and document ID class.
+         docs = [
+             self.document_class(doc, self.document_id_class(doc_id))
+-            for doc_id, doc in self._read_table().items()
+-            if cond(doc)
++            for doc_id, doc in self._matching(cond, self._read_table())
+         ]
+ 
+         # Only cache cacheable queries.
+@@ -396,12 +483,11 @@ class Table:
+             # doesn't think that `doc_id_` (which is a string) needs
+             # to have the same type as `doc_id` which is this function's
+             # parameter and is an optional `int`.
+-            for doc_id_, doc in self._read_table().items():
+-                if cond(doc):
+-                    return self.document_class(
+-                        doc,
+-                        self.document_id_class(doc_id_)
+-                    )
++            for doc_id_, doc in self._matching(cond, table):
++                return self.document_class(
++                    doc,
++                    self.document_id_class(doc_id_)
++                )
+ 
+             return None
+ 
+@@ -902,3 +988,5 @@ class Table:
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++        for path in self._indexes:
++            self._indexes[path] = None

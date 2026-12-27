@@ -1,0 +1,22 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..7b9a813 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -207,6 +207,17 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
++
++                    # Advance the cached next ID past any explicitly provided
++                    # doc_id, so later auto-generated IDs don't collide with
++                    # documents that were restored with their original IDs.
++                    if self._next_id is not None:
++                        self._next_id = max(self._next_id, doc_id + 1)
++                    else:
++                        # Invalidate the cached counter so the next insert
++                        # derives it from the table's actual contents
++                        self._next_id = None
++
+                     continue
+ 
+                 # Generate new document ID for this document.

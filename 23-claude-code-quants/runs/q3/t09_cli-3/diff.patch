@@ -1,0 +1,192 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..42ee812
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,185 @@
++"""
++Command-line interface for inspecting a TinyDB database file.
++
++Usage::
++
++    python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables                      Print all table names, one per line, sorted
++    count TABLE                 Print the number of documents in TABLE
++    dump TABLE                  Print TABLE's documents as a JSON array
++    find TABLE FIELD=VALUE ...  Print matching documents like ``dump``
++
++This tool is strictly read-only: it never creates or modifies the file.
++"""
++
++import json
++import sys
++
++USAGE = 'usage: python -m tinydb FILE COMMAND ...\n' \
++        'commands: tables | count TABLE | dump TABLE | find TABLE FIELD=VALUE ...'
++
++
++def fail(message: str) -> None:
++    """
++    Print an error message to stderr and exit with status 2.
++    """
++
++    print(f'error: {message}', file=sys.stderr)
++    sys.exit(2)
++
++
++def read_data(path: str) -> dict:
++    """
++    Read the database file without ever creating or modifying it.
++    """
++
++    try:
++        with open(path, 'r', encoding='utf-8') as handle:
++            content = handle.read()
++    except FileNotFoundError:
++        fail(f'file not found: {path}')
++    except OSError as error:
++        fail(f'cannot read {path}: {error}')
++
++    if not content.strip():
++        # An empty file holds no data (mirrors JSONStorage.read())
++        return {}
++
++    try:
++        data = json.loads(content)
++    except ValueError:
++        fail(f'{path} is not valid JSON')
++
++    if not isinstance(data, dict):
++        fail(f'{path}: expected a JSON object of tables')
++
++    return data
++
++
++def get_table(data: dict, name: str) -> dict:
++    """
++    Return a table's raw ``{doc_id: document}`` mapping. A table that doesn't
++    exist counts as empty.
++    """
++
++    table = data.get(name)
++    if table is None:
++        return {}
++    if not isinstance(table, dict):
++        fail(f'table {name!r} is malformed')
++    return table
++
++
++def documents_in_order(table: dict) -> list[tuple[int, dict]]:
++    """
++    Return the table's documents sorted by their (numeric) ID.
++    """
++
++    docs = []
++    for doc_id, document in table.items():
++        try:
++            numeric_id = int(doc_id)
++        except ValueError:
++            fail(f'document ID {doc_id!r} is not a number')
++        if not isinstance(document, dict):
++            fail(f'document {doc_id!r} is malformed')
++        docs.append((numeric_id, document))
++
++    docs.sort(key=lambda item: item[0])
++    return docs
++
++
++def parse_value(raw: str):
++    """
++    Parse a ``FIELD=VALUE`` value as JSON when possible, otherwise use it as
++    a plain string.
++    """
++
++    try:
++        return json.loads(raw)
++    except ValueError:
++        return raw
++
++
++def get_field(document: dict, path: str):
++    """
++    Resolve a (possibly dotted) field path inside a document.
++    Returns ``None`` when the path doesn't exist.
++    """
++
++    current = document
++    for part in path.split('.'):
++        if not isinstance(current, dict) or part not in current:
++            return None
++        current = current[part]
++    return current
++
++
++def print_documents(docs: list[tuple[int, dict]]) -> None:
++    """
++    Print documents as a JSON array; each element is the document's fields
++    plus ``"_id"`` holding its (numeric) document ID.
++    """
++
++    output = []
++    for doc_id, document in docs:
++        entry = dict(document)
++        entry['_id'] = doc_id
++        output.append(entry)
++
++    print(json.dumps(output))
++
++
++def main(argv: list[str]) -> int:
++    if len(argv) < 3:
++        fail(f'expected FILE and a COMMAND\n{USAGE}')
++
++    path, command, args = argv[1], argv[2], argv[3:]
++    data = read_data(path)
++
++    if command == 'tables':
++        if args:
++            fail(f'tables takes no arguments (got {len(args)})\n{USAGE}')
++        for name in sorted(data):
++            print(name)
++
++    elif command == 'count':
++        if len(args) != 1:
++            fail(f'count expects exactly one TABLE argument\n{USAGE}')
++        print(len(get_table(data, args[0])))
++
++    elif command == 'dump':
++        if len(args) != 1:
++            fail(f'dump expects exactly one TABLE argument\n{USAGE}')
++        print_documents(documents_in_order(get_table(data, args[0])))
++
++    elif command == 'find':
++        if len(args) < 2:
++            fail('find expects TABLE and at least one FIELD=VALUE pair\n'
++                 f'{USAGE}')
++        table = get_table(data, args[0])
++        conditions = []
++        for arg in args[1:]:
++            field, sep, raw_value = arg.partition('=')
++            if not sep or not field:
++                fail(f'invalid filter {arg!r}: expected FIELD=VALUE\n{USAGE}')
++            conditions.append((field, parse_value(raw_value)))
++
++        docs = [
++            (doc_id, document)
++            for doc_id, document in documents_in_order(table)
++            if all(get_field(document, field) == value
++                   for field, value in conditions)
++        ]
++        print_documents(docs)
++
++    else:
++        fail(f'unknown command: {command}\n{USAGE}')
++
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main(sys.argv))
+\ No newline at end of file

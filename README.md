@@ -27,5 +27,6 @@ All runs are on an NVIDIA DGX Spark unless the folder says otherwise.
 | 20 | AI Agent Memory Explained: I Tested 4 Types on One Agent | [20-agent-memory](20-agent-memory/) |
 | 21 | Claude Code with a Local Model: Does It Actually Work? | [21-claude-code-local](21-claude-code-local/) |
 | 22 | Claude Code on a Mac mini vs DGX Spark: Same Local Model, 10 Real Tasks | [22-claude-code-mac-mini](22-claude-code-mac-mini/) |
+| 23 | Q2 vs Q4 vs Q8 for Coding: Which Quant Should You Run? ([video](https://youtu.be/9SRj05QNhQA)) | [23-claude-code-quants](23-claude-code-quants/) |
 
 MIT licensed. Questions and fixes welcome as issues or pull requests.

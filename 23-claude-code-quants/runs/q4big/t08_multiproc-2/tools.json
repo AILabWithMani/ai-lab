@@ -1,0 +1,19 @@
+{
+ "steps": 343,
+ "calls": {
+  "Bash": 304,
+  "Read": 19,
+  "Write": 2,
+  "Edit": 18
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nACQUIRE depth 0 fd 4\nRELEASE depth 1 fd 4\nafter drop: fd None depth 0\nACQUIRE depth 0 fd None\nTraceback (most recent call last):\n  File \"<stdin>\", line 23, in <module>\n  File \"/tmp/ailab23-q4big-t08_multiproc-2-we50ufei/repo/tinydb/table.py\", line 232, in insert_multiple\n    self._update"
+  }
+ ]
+}

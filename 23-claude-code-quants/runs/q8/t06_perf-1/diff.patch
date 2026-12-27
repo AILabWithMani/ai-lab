@@ -1,0 +1,334 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..8e15c55 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -169,6 +169,13 @@ class TinyDB(TableBase):
+         # to the storage thereby returning to the initial state with no tables.
+         self.storage.write({})
+ 
++        # Existing table instances may still hold an in-memory mirror of their
++        # (now deleted) data; drop it so they re-read from storage. This has to
++        # happen before ``_tables`` is emptied, as afterwards we can't reach the
++        # instances anymore.
++        for table in self._tables.values():
++            table._invalidate_mirror()
++
+         # After that we need to remember to empty the ``_tables`` dict, so we'll
+         # create new table instances when a table is accessed again.
+         self._tables.clear()
+@@ -185,6 +192,12 @@ class TinyDB(TableBase):
+         if name in self._tables:
+             del self._tables[name]
+ 
++        # Any other (still referenced) table instance must not keep serving a
++        # stale in-memory mirror of its data either. Since we can't know which
++        # tables are affected, drop all mirrors defensively.
++        for table in self._tables.values():
++            table._invalidate_mirror()
++
+         data = self.storage.read()
+ 
+         # The database is uninitialized, there's nothing to do
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..34c30de 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -109,6 +109,28 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # In-memory mirror of this table's data, keyed by ``document_id_class``
++        # instances. Keeping it around means an update only has to apply the
++        # change itself instead of rebuilding a converted copy of *every*
++        # document in the table, so per-operation cost no longer grows with
++        # the size of the table (this is what made bulk imports quadratic).
++        #
++        # The mirror is populated lazily: it starts out ``None`` and gets
++        # filled from storage on first use. Once populated it is kept in sync
++        # by ``_update_table``. It must be invalidated whenever the underlying
++        # storage may have changed behind this table's back (see
++        # ``_invalidate_mirror``).
++        self._table_cache: Optional[dict] = None
++
++        # Companion mirror in storage form (doc IDs as strings, the exact shape
++        # handed to ``storage.write``). It lets ``_update_table`` compute the
++        # data to write incrementally -- copying the previous state once and
++        # applying only what actually changed -- instead of rebuilding every
++        # entry on every update. Both mirrors are populated/invalidated
++        # together and committed only after a successful write.
++        self._table_cache_storage: Optional[dict] = None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -161,19 +183,16 @@ class Table:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
+-        # Now, we update the table and add the document
+-        def updater(table: dict):
+-            if doc_id in table:
+-                raise ValueError(f'Document with ID {str(doc_id)} '
+-                                 f'already exists')
+-
+-            # By calling ``dict(document)`` we convert the data we got to a
+-            # ``dict`` instance even if it was a different class that
+-            # implemented the ``Mapping`` interface
+-            table[doc_id] = dict(document)
++        # By calling ``dict(document)`` we convert the data we got to a
++        # ``dict`` instance even if it was a different class that
++        # implemented the ``Mapping`` interface
++        document = dict(document)
+ 
+-        # See below for details on ``Table._update``
+-        self._update_table(updater)
++        # See below for details on ``Table._insert_fast``: this appends the
++        # single new entry to a copy of the current table instead of running
++        # the generic update path, so inserting stays flat-cost regardless of
++        # how many documents the table already holds.
++        self._insert_fast(doc_id, document)
+ 
+         return doc_id
+ 
+@@ -796,8 +815,9 @@ class Table:
+         # Determine the next document ID by finding out the max ID value
+         # of the current table documents
+ 
+-        # Read the table documents
+-        table = self._read_table()
++        # Get the table documents (from the in-memory mirror if it's already
++        # populated, so this doesn't scale with the table size)
++        table = self._get_mirror()
+ 
+         # If the table is empty, set the initial ID
+         if not table:
+@@ -841,6 +861,103 @@ class Table:
+ 
+         return table
+ 
++    def _invalidate_mirror(self) -> None:
++        """
++        Drop the in-memory mirror of this table's data.
++
++        This must be called whenever something outside of ``Table`` methods
++        may have changed the storage contents (writing to the storage
++        directly, dropping tables, ...), so the next access re-reads the
++        current state instead of trusting a stale mirror.
++        """
++
++        self._table_cache = None
++        self._table_cache_storage = None
++
++    def _get_mirror(self) -> dict:
++        """
++        Return this table's data as a ``{document_id_class: document}`` dict,
++        reading it from storage if the in-memory mirror isn't populated yet.
++
++        The returned dict is the live mirror: callers must not mutate it
++        directly, only through ``_update_table`` which keeps the mirror and
++        the storage in sync.
++        """
++
++        if self._table_cache is None:
++            # First access (or after an invalidation): build the mirror from
++            # storage. This converts every doc_id to the document ID class
++            # once; afterwards incremental updates keep it up to date.
++            table = self._read_table()
++
++            self._table_cache_storage = dict(table)
++            self._table_cache = {
++                self.document_id_class(doc_id): doc
++                for doc_id, doc in table.items()
++            }
++
++        return self._table_cache
++
++    def _insert_fast(self, doc_id: int, document: dict) -> None:
++        """
++        Append a single new document to the table.
++
++        This is the specialized write path for inserting one document (the
++        hot case of bulk imports). It copies the previous storage-form data
++        once at C level and adds the single new entry -- no diffing, no
++        rebuilding of existing entries -- so the per-insert cost stays flat
++        instead of growing with the size of the table.
++
++        Duplicate IDs are rejected before anything is written, and both
++        in-memory mirrors are only replaced after a successful storage write,
++        so a failure leaves the table (and its mirrors) untouched.
++        """
++
++        # Same issue #657 guard as ``_update_table``: the document ID was
++        # computed before this method ran, so on any failure reset the cached
++        # counter to keep it in sync with the actual table contents.
++        try:
++            # Storage form of the current data (string keys). Both mirrors are
++            # populated together by ``_get_mirror``; make sure they exist.
++            if self._table_cache_storage is None:
++                self._get_mirror()
++
++            old = self._table_cache_storage
++
++            # Duplicate check against the previous state, comparing string
++            # keys against string keys (the mirror's int keys must never be
++            # mixed into these comparisons).
++            str_key = str(doc_id)
++            if str_key in old:
++                raise ValueError(f'Document with ID {str(doc_id)} '
++                                 f'already exists')
++
++            # C-level shallow copy of the previous state plus the one new
++            # entry; nothing else is touched.
++            new_table = dict(old)
++            new_table[str_key] = document
++
++            tables = self._storage.read()
++
++            if tables is None:
++                # The database is empty
++                tables = {}
++
++            tables[self.name] = new_table
++
++            self._storage.write(tables)
++        except BaseException:
++            self._next_id = None
++            raise
++
++        # Everything succeeded: make the updated copies the new mirrors so the
++        # next operation starts from them instead of re-reading the storage.
++        self._table_cache[doc_id] = document
++        self._table_cache_storage = new_table
++
++        # Clear the query cache, as the table contents have changed
++        self.clear_cache()
++
+     def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+         """
+         Perform a table update operation.
+@@ -853,6 +970,19 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The table data is held in an in-memory mirror (see ``_get_mirror``)
++        so the updater operates on a cheap shallow copy of it instead of on a
++        freshly built converted copy: applying an update no longer scales with
++        the number of documents already in the table. The mirrors themselves
++        are only replaced once the update has been written to the storage
++        successfully, so a failing updater or write leaves them and the storage
++        untouched (and consistent with each other).
++
++        Writing back is incremental too: instead of rebuilding every entry of
++        the table (which would scale with its size), the previous storage-form
++        data is copied once at C level and only the entries that actually
++        changed are applied to it.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -862,43 +992,78 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
++            # Get the current table data (reading storage only once, on the
++            # first update; afterwards the mirror is kept in sync) and apply
++            # the updater to a shallow copy of it. A C-level dict copy is
++            # much cheaper than re-reading and converting all documents from
++            # storage, and it gives us all-or-nothing semantics: if the
++            # updater raises, the live mirror stays untouched.
++            table = dict(self._get_mirror())
++
++            # Perform the table update operation on the copy
++            updater(table)
++
++            # Compute the data to write back incrementally. ``old`` is the
++            # previous state in storage form (string keys), so both sides of
++            # every comparison below use string keys -- never mix these with
++            # the int-keyed mirror above. If the mirrors aren't populated yet,
++            # fall back to reading them from storage first.
++            if self._table_cache_storage is None:
++                self._get_mirror()
++
++            old = self._table_cache_storage
++            new_table = dict(old)  # C-level shallow copy of the previous state
++
++            # Apply the changes: entries whose value changed (or that were
++            # added) are written under their string key; removed entries are
++            # deleted. Unchanged entries stay untouched, so the per-update
++            # cost scales with the number of *changed* documents, not with
++            # the table size.
++            for doc_id, doc in table.items():
++                str_key = str(doc_id)
++
++                try:
++                    old_doc = old[str_key]
++                except KeyError:
++                    new_table[str_key] = doc
++                    continue
++
++                if old_doc is not doc and old_doc != doc:
++                    new_table[str_key] = doc
++
++            # Entries that disappeared are dropped from the copy. Only worth
++            # scanning when something was actually removed: ``new_table`` holds
++            # every previous key plus additions, so it is larger than the
++            # post-update table exactly when the updater deleted entries. A
++            # pure add or update leaves the lengths equal and skips this.
++            if len(new_table) > len(table):
++                kept = {str(doc_id) for doc_id in table}
++                for str_key in list(old):
++                    if str_key not in kept:
++                        del new_table[str_key]
++
++            # Write the newly updated data back to the storage. The document
++            # IDs are stored as strings, as some storages (most notably the
++            # JSON file format) don't support IDs other than strings. Only
++            # this table's data is rebuilt here; all other tables are passed
++            # through untouched.
+             tables = self._storage.read()
+ 
+             if tables is None:
+                 # The database is empty
+                 tables = {}
+ 
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
++            tables[self.name] = new_table
+ 
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
+-
+-            # Write the newly updated data back to the storage
+             self._storage.write(tables)
+         except BaseException:
+             self._next_id = None
+             raise
+ 
++        # Everything succeeded: make the updated copies the new mirrors so the
++        # next update starts from them instead of re-reading the storage.
++        self._table_cache = table
++        self._table_cache_storage = new_table
++
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()

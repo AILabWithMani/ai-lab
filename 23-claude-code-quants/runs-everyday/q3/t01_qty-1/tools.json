@@ -1,0 +1,18 @@
+{
+ "steps": 6,
+ "calls": {
+  "Bash": 2,
+  "Read": 3,
+  "Edit": 1
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n{'apple': 3} 1.5 1.62\n.F                                                                       [100%]\n=================================== FAILURES ===================================\n_____________________ test_discount_rounds_to_nearest_cent _____________________\n\n    def test_discount_r"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..83a2127 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -207,6 +207,15 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
++
++                    # An explicitly assigned ID may be far ahead of the
++                    # cached counter (e.g. when restoring documents from a
++                    # backup). Move the counter past it, otherwise the next
++                    # auto-assigned ID would collide with this one. A failed
++                    # batch resets the counter in ``_update_table``, so no
++                    # rollback bookkeeping is needed here.
++                    if self._next_id is None or doc_id >= self._next_id:
++                        self._next_id = doc_id + 1
+                     continue
+ 
+                 # Generate new document ID for this document.

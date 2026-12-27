@@ -1,0 +1,172 @@
+diff --git a/tests/test_middlewares.py b/tests/test_middlewares.py
+index acef565..9f082de 100644
+--- a/tests/test_middlewares.py
++++ b/tests/test_middlewares.py
+@@ -1,9 +1,11 @@
++import json
+ import os
+ 
+ import pytest
+ 
+-from tinydb import TinyDB
++from tinydb import TinyDB, Query, where
+ from tinydb.middlewares import CachingMiddleware
++from tinydb.operations import increment
+ from tinydb.storages import MemoryStorage, JSONStorage
+ 
+ doc = {'none': [None, None], 'int': 42, 'float': 3.1415899999999999,
+@@ -121,3 +123,58 @@ def test_caching_rejects_use_after_close(tmpdir):
+ 
+     with TinyDB(path, storage=CachingMiddleware(JSONStorage)) as reopened:
+         assert reopened.all() == [{'key': 'value'}]
++
++
++def test_failed_update_leaves_cache_untouched(tmpdir):
++    # A bulk update whose operation raises partway through must not leave
++    # partial mutations in the middleware cache. CachingMiddleware.read()
++    # hands out its cache by reference, so an in-place mutation of the read
++    # data would corrupt the cache even though nothing was written back.
++    path = str(tmpdir.join('cache.db'))
++
++    with TinyDB(path, storage=CachingMiddleware(JSONStorage)) as db:
++        db.insert({'name': 'alice', 'active': True, 'visits': 0})
++        db.insert({'name': 'bob', 'active': True})  # missing 'visits' -> KeyError
++        db.insert({'name': 'carol', 'active': False, 'visits': 5})
++
++        before = sorted(db.all(), key=lambda doc: doc['name'])
++
++        with pytest.raises(KeyError):
++            db.update(increment('visits'), Query().active == True)  # noqa: E712
++
++        # The cache itself must be untouched...
++        assert sorted(db._storage.cache['_default'].values(),
++                       key=lambda doc: doc['name']) == before
++
++        # ...and so must the data on disk. Flush first, then verify what was
++        # persisted: it must contain no partial mutations from the failed run.
++        db._storage.flush()
++        with open(path) as f:
++            assert sorted(json.load(f)['_default'].values(),
++                          key=lambda doc: doc['name']) == before
++
++        # Fixing the missing field and re-running the update must produce
++        # exactly one increment per user, not a double increment.
++        db.update({'visits': 0}, where('name') == 'bob')
++        db.update(increment('visits'), Query().active == True)  # noqa: E712
++
++        assert sorted(db.all(), key=lambda doc: doc['name']) == [
++            {'name': 'alice', 'active': True, 'visits': 1},
++            {'name': 'bob', 'active': True, 'visits': 1},
++            {'name': 'carol', 'active': False, 'visits': 5},
++        ]
++
++
++def test_failed_update_leaves_memory_storage_untouched():
++    # MemoryStorage.read() also returns its internal structure by reference.
++    db = TinyDB(storage=MemoryStorage)
++    db.insert({'name': 'alice', 'active': True, 'visits': 0})
++    db.insert({'name': 'bob', 'active': True})
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), Query().active == True)  # noqa: E712
++
++    assert sorted(db.all(), key=lambda doc: doc['name']) == [
++        {'name': 'alice', 'active': True, 'visits': 0},
++        {'name': 'bob', 'active': True},
++    ]
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..a2564d4 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -5,6 +5,7 @@ import pytest
+ 
+ from tinydb import TinyDB, where, Query
+ from tinydb.middlewares import Middleware, CachingMiddleware
++from tinydb.operations import increment
+ from tinydb.storages import MemoryStorage, JSONStorage
+ from tinydb.table import Document
+ 
+@@ -373,6 +374,53 @@ def test_update_custom_transform_callable(db: TinyDB):
+     assert db.get(doc_id=doc_id) == {'name': 'John'}
+ 
+ 
++def test_failed_update_leaves_data_unchanged(db: TinyDB):
++    # A bulk update whose operation raises partway through (e.g. an
++    # increment on a document missing the field) must leave every
++    # document exactly as it was, no matter which storage is used.
++    db.drop_tables()
++    db.insert({'name': 'alice', 'active': True, 'visits': 0})
++    db.insert({'name': 'bob', 'active': True})  # missing 'visits' -> KeyError
++    db.insert({'name': 'carol', 'active': False, 'visits': 5})
++
++    before = sorted(db.all(), key=lambda doc: doc['name'])
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), Query().active == True)  # noqa: E712
++
++    after = sorted(db.all(), key=lambda doc: doc['name'])
++    assert after == before
++
++
++def test_failed_update_does_not_corrupt_storage_state(db: TinyDB):
++    # The storage (or middleware cache) must not observe any of the
++    # partial mutations, not even when its internal structure is shared
++    # with TinyDB by reference (MemoryStorage / CachingMiddleware).
++    db.drop_tables()
++    db.insert({'name': 'alice', 'active': True, 'visits': 0})
++    db.insert({'name': 'bob', 'active': True})
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), Query().active == True)  # noqa: E712
++
++    # Reach into the storage itself: the stored data must be untouched.
++    tables = db._storage.read()
++    assert tables['_default'] == {
++        '1': {'name': 'alice', 'active': True, 'visits': 0},
++        '2': {'name': 'bob', 'active': True},
++    }
++
++    # A subsequent successful update must apply cleanly on top of the
++    # original data (no double increments).
++    db.update({'visits': 0}, where('name') == 'bob')
++    db.update(increment('visits'), Query().active == True)  # noqa: E712
++
++    assert sorted(db.all(), key=lambda doc: doc['name']) == [
++        {'name': 'alice', 'active': True, 'visits': 1},
++        {'name': 'bob', 'active': True, 'visits': 1},
++    ]
++
++
+ def test_move_document_between_tables(db: TinyDB):
+     source = db.table('source')
+     target = db.table('target')
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..842c65e 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,8 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
++
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -883,6 +885,16 @@ class Table:
+                 for doc_id, doc in raw_table.items()
+             }
+ 
++            # Perform the table update operation on a deep copy of the table
++            # data. Some storages (e.g. MemoryStorage or CachingMiddleware)
++            # return their internal data structure by reference instead of a
++            # fresh copy, so mutating ``table`` in place would corrupt the
++            # storage's state if the updater raises partway through (e.g. an
++            # operation like ``increment('field')`` hitting a document that
++            # lacks the field). Working on a copy keeps the update atomic:
++            # the storage is only modified when the whole operation succeeds.
++            table = copy.deepcopy(table)
++
+             # Perform the table update operation
+             updater(table)
+ 

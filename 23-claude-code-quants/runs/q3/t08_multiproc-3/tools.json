@@ -1,0 +1,17 @@
+{
+ "steps": 30,
+ "calls": {
+  "Bash": 16,
+  "Read": 14
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ntotal 44\ndrwxrwxr-x 5 mani mani 4096 Dec 26 07:48 .\ndrwx------ 3 mani mani 4096 Dec 26 07:48 ..\ndrwxrwxr-x 8 mani mani 4096 Dec 26 07:48 .git\n-rw-rw-r-- 1 mani mani   13 Dec 25 15:26 .gitignore\n-rw-rw-r-- 1 mani mani 1080 Dec 25 15:13 LICENSE\n-rw-rw-r-- 1 mani mani  230 Dec 25 15:13 NOTI"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "steps": 21,
+ "calls": {
+  "Bash": 15,
+  "Read": 5,
+  "Edit": 1
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 2\ndiff: tinydb/table.py: No such file or directory"
+  }
+ ]
+}

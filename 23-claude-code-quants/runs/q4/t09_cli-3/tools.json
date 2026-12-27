@@ -1,0 +1,19 @@
+{
+ "steps": 18,
+ "calls": {
+  "Bash": 11,
+  "Read": 4,
+  "Write": 1,
+  "Edit": 2
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nerror: cannot read /tmp/tinydb_cli_test/nope.json: No such file or directory"
+  }
+ ]
+}

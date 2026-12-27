@@ -1,0 +1,16 @@
+{
+ "steps": 8,
+ "calls": {
+  "Bash": 8
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/gz_t.py\", line 2, in <module>\n    from tinydb import TinyDB, GzipJSONStorage, JSONStorage\nModuleNotFoundError: No module named 'tinydb'"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "steps": 13,
+ "calls": {
+  "Bash": 9,
+  "Read": 2,
+  "Edit": 2
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n# tinyshop\n\nA tiny shop: prices, a cart, stock levels and a command line.\n\n    python -m tinyshop.cli total apple=3 bread=1\n    python -m pytest -q\n---"
+  }
+ ]
+}

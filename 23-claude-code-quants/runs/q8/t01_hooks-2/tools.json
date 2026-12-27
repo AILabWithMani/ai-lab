@@ -1,0 +1,19 @@
+{
+ "steps": 68,
+ "calls": {
+  "Bash": 26,
+  "Read": 16,
+  "Edit": 25,
+  "Write": 1
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1"
+  }
+ ]
+}

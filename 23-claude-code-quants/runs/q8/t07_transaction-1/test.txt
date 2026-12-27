@@ -1,0 +1,238 @@
+FFFFFFF                                                                  [100%]
+=================================== FAILURES ===================================
+______________ test_commit_is_one_write_and_reads_see_own_writes _______________
+
+    def test_commit_is_one_write_and_reads_see_own_writes():
+>       db = seeded()
+             ^^^^^^^^
+
+hidden_t07_transaction.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t07_transaction.py:25: in seeded
+    db.insert_multiple([{'name': 'Tom', 'n': 1}, {'name': 'Sarah', 'n': 2}])
+tinydb/table.py:232: in insert_multiple
+    self._update_table(updater)
+tinydb/table.py:865: in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[AttributeError("'Table' object has no attribute 'read'") raised in repr()] TinyDB object at 0xecd3fc2a1fd0>
+name = 'read'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'read'
+
+tinydb/database.py:468: AttributeError
+__________________ test_rollback_leaves_everything_as_before ___________________
+
+    def test_rollback_leaves_everything_as_before():
+>       db = seeded()
+             ^^^^^^^^
+
+hidden_t07_transaction.py:60: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t07_transaction.py:25: in seeded
+    db.insert_multiple([{'name': 'Tom', 'n': 1}, {'name': 'Sarah', 'n': 2}])
+tinydb/table.py:232: in insert_multiple
+    self._update_table(updater)
+tinydb/table.py:865: in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[AttributeError("'Table' object has no attribute 'read'") raised in repr()] TinyDB object at 0xecd3fc2a16a0>
+name = 'read'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'read'
+
+tinydb/database.py:468: AttributeError
+___________________________ test_nested_joins_outer ____________________________
+
+    def test_nested_joins_outer():
+>       db = seeded()
+             ^^^^^^^^
+
+hidden_t07_transaction.py:90: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t07_transaction.py:25: in seeded
+    db.insert_multiple([{'name': 'Tom', 'n': 1}, {'name': 'Sarah', 'n': 2}])
+tinydb/table.py:232: in insert_multiple
+    self._update_table(updater)
+tinydb/table.py:865: in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[AttributeError("'Table' object has no attribute 'read'") raised in repr()] TinyDB object at 0xecd3fc2a22d0>
+name = 'read'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'read'
+
+tinydb/database.py:468: AttributeError
+_____________________ test_json_file_untouched_on_rollback _____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-659/test_json_file_untouched_on_ro0')
+
+    def test_json_file_untouched_on_rollback(tmp_path):
+        path = tmp_path / 'db.json'
+        db = TinyDB(str(path))
+>       db.insert({'a': 1})
+
+hidden_t07_transaction.py:105: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:162: in insert
+    doc_id = self._get_next_id()
+             ^^^^^^^^^^^^^^^^^^^
+tinydb/table.py:800: in _get_next_id
+    table = self._read_table()
+            ^^^^^^^^^^^^^^^^^^
+tinydb/table.py:829: in _read_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[AttributeError("'Table' object has no attribute 'read'") raised in repr()] TinyDB object at 0xecd3fc2c5160>
+name = 'read'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'read'
+
+tinydb/database.py:468: AttributeError
+____________________ test_transaction_belongs_to_its_thread ____________________
+
+    def test_transaction_belongs_to_its_thread():
+>       db = seeded()
+             ^^^^^^^^
+
+hidden_t07_transaction.py:134: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t07_transaction.py:25: in seeded
+    db.insert_multiple([{'name': 'Tom', 'n': 1}, {'name': 'Sarah', 'n': 2}])
+tinydb/table.py:232: in insert_multiple
+    self._update_table(updater)
+tinydb/table.py:865: in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[AttributeError("'Table' object has no attribute 'read'") raised in repr()] TinyDB object at 0xecd3fc2e3230>
+name = 'read'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'read'
+
+tinydb/database.py:468: AttributeError
+_______________ test_rollback_in_one_thread_while_another_writes _______________
+
+    def test_rollback_in_one_thread_while_another_writes():
+>       db = seeded()
+             ^^^^^^^^
+
+hidden_t07_transaction.py:175: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t07_transaction.py:25: in seeded
+    db.insert_multiple([{'name': 'Tom', 'n': 1}, {'name': 'Sarah', 'n': 2}])
+tinydb/table.py:232: in insert_multiple
+    self._update_table(updater)
+tinydb/table.py:865: in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[AttributeError("'Table' object has no attribute 'read'") raised in repr()] TinyDB object at 0xecd3fc2d8ef0>
+name = 'read'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'read'
+
+tinydb/database.py:468: AttributeError
+_______________________ test_project_suite_still_passes ________________________
+
+    def test_project_suite_still_passes():
+        p = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'],
+                           capture_output=True, text=True)
+>       assert p.returncode == 0, p.stdout[-3000:]
+E       AssertionError: ..
+E         ERROR tests/test_tinydb.py::test_doc_ids_invalid_are_skipped[json] - Attribut...
+E         ERROR tests/test_tinydb.py::test_update_multiple[memory] - AttributeError: 'T...
+E         ERROR tests/test_tinydb.py::test_update_multiple[json] - AttributeError: 'Tab...
+E         ERROR tests/test_tinydb.py::test_update_multiple_operation[memory] - Attribut...
+E         ERROR tests/test_tinydb.py::test_update_multiple_operation[json] - AttributeE...
+E         ERROR tests/test_tinydb.py::test_upsert[memory] - AttributeError: 'Table' obj...
+E         ERROR tests/test_tinydb.py::test_upsert[json] - AttributeError: 'Table' objec...
+E         ERROR tests/test_tinydb.py::test_upsert_by_id[memory] - AttributeError: 'Tabl...
+E         ERROR tests/test_tinydb.py::test_upsert_by_id[json] - AttributeError: 'Table'...
+E         ERROR tests/test_tinydb.py::test_search[memory] - AttributeError: 'Table' obj...
+E         ERROR tests/test_tinydb.py::test_search[json] - AttributeError: 'Table' objec...
+E         ERROR tests/test_tinydb.py::test_search_path[memory] - AttributeError: 'Table...
+E         ERROR tests/test_tinydb.py::test_search_path[json] - AttributeError: 'Table' ...
+E         ERROR tests/test_tinydb.py::test_search_no_results_cache[memory] - AttributeE...
+E         ERROR tests/test_tinydb.py::test_search_no_results_cache[json] - AttributeErr...
+E         ERROR tests/test_tinydb.py::test_get[memory] - AttributeError: 'Table' object...
+E         ERROR tests/test_tinydb.py::test_get[json] - AttributeError: 'Table' object h...
+E         ERROR tests/test_tinydb.py::test_get_ids[memory] - AttributeError: 'Table' ob...
+E         ERROR tests/test_tinydb.py::test_get_ids[json] - AttributeError: 'Table' obje...
+E         ERROR tests/test_tinydb.py::test_get_multiple_ids[memory] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_get_multiple_ids[json] - AttributeError: 'Ta...
+E         ERROR tests/test_tinydb.py::test_get_invalid[memory] - AttributeError: 'Table...
+E         ERROR tests/test_tinydb.py::test_get_invalid[json] - AttributeError: 'Table' ...
+E         ERROR tests/test_tinydb.py::test_count[memory] - AttributeError: 'Table' obje...
+E         ERROR tests/test_tinydb.py::test_count[json] - AttributeError: 'Table' object...
+E         ERROR tests/test_tinydb.py::test_contains[memory] - AttributeError: 'Table' o...
+E         ERROR tests/test_tinydb.py::test_contains[json] - AttributeError: 'Table' obj...
+E         ERROR tests/test_tinydb.py::test_contains_ids[memory] - AttributeError: 'Tabl...
+E         ERROR tests/test_tinydb.py::test_contains_ids[json] - AttributeError: 'Table'...
+E         ERROR tests/test_tinydb.py::test_contains_invalid[memory] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_contains_invalid[json] - AttributeError: 'Ta...
+E         ERROR tests/test_tinydb.py::test_get_idempotent[memory] - AttributeError: 'Ta...
+E         ERROR tests/test_tinydb.py::test_get_idempotent[json] - AttributeError: 'Tabl...
+E         ERROR tests/test_tinydb.py::test_tinydb_is_iterable[memory] - AttributeError:...
+E         ERROR tests/test_tinydb.py::test_tinydb_is_iterable[json] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_insert_multiple_with_single_dict[memory] - A...
+E         ERROR tests/test_tinydb.py::test_insert_multiple_with_single_dict[json] - Att...
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '...le_dict[memory] - A...\nERROR tests/test_tinydb.py::test_insert_multiple_with_single_dict[json] - Att...\n', stderr='').returncode
+
+hidden_t07_transaction.py:205: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t07_transaction.py::test_commit_is_one_write_and_reads_see_own_writes
+FAILED hidden_t07_transaction.py::test_rollback_leaves_everything_as_before
+FAILED hidden_t07_transaction.py::test_nested_joins_outer - AttributeError: '...
+FAILED hidden_t07_transaction.py::test_json_file_untouched_on_rollback - Attr...
+FAILED hidden_t07_transaction.py::test_transaction_belongs_to_its_thread - At...
+FAILED hidden_t07_transaction.py::test_rollback_in_one_thread_while_another_writes
+FAILED hidden_t07_transaction.py::test_project_suite_still_passes - Assertion...

@@ -1,0 +1,30 @@
+diff --git a/tinyshop/cart.py b/tinyshop/cart.py
+index e73543a..984169d 100644
+--- a/tinyshop/cart.py
++++ b/tinyshop/cart.py
+@@ -1,5 +1,5 @@
+ """A shopping cart."""
+-from .prices import price_of, calc_tax
++from .prices import price_of, tax_for
+ 
+ 
+ class Cart:
+@@ -17,4 +17,4 @@ class Cart:
+ 
+     def total(self):
+         sub = self.subtotal()
+-        return round(sub + calc_tax(sub), 2)
++        return round(sub + tax_for(sub), 2)
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..636140c 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -11,7 +11,7 @@ def price_of(item):
+     return PRICES[item]
+ 
+ 
+-def calc_tax(amount):
++def tax_for(amount):
+     return round(amount * TAX_RATE, 2)
+ 
+ 

@@ -1,0 +1,196 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..79eed8c 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -17,6 +17,10 @@ from .queries import QueryLike
+ from .storages import Storage
+ from .utils import LRUCache
+ 
++#: Sentinel marking "no write-side cache loaded yet" (distinguishes it from
++#: an empty table, which is a valid cached state)
++_UNSET = object()
++
+ __all__ = ('Document', 'Table')
+ 
+ 
+@@ -109,6 +113,19 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Write-side cache of this table's contents, so that write operations
++        # (insert, update, remove, ...) don't have to convert the whole table
++        # back and forth between storage keys and document IDs on every
++        # operation. ``_cache_table`` maps document IDs to documents,
++        # ``_cache_raw`` is the same data with string keys in the shape the
++        # storage expects, and ``_cache_valid`` marks whether both are loaded
++        # from (and up-to-date with) the storage. Both caches start as
++        # ``_UNSET``; an empty table is cached as empty dicts.
++        self._cache_table: dict[Any, Mapping] = _UNSET  # type: ignore[assignment]
++        self._cache_raw: dict[str, Mapping] = _UNSET  # type: ignore[assignment]
++        self._cache_valid = False
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -841,6 +858,83 @@ class Table:
+ 
+         return table
+ 
++    def _load_write_cache(self):
++        """
++        Load the write-side cache from the storage if it isn't loaded yet.
++
++        The cache holds this table's documents twice: keyed by document ID in
++        ``_cache_table`` (the form updaters work on) and keyed by string in
++        ``_cache_raw`` (the form the storage expects). Loading is O(n), but
++        happens at most once per write burst instead of once per operation.
++
++        Documents are stored as-is, sharing their contents with the data the
++        storage returned. Updaters must therefore not mutate document values
++        in place; ``Table.update()`` already replaces documents rather than
++        mutating them.
++        """
++
++        if self._cache_valid:
++            return
++
++        tables = self._storage.read()
++
++        if tables is None:
++            # The database is empty
++            tables = {}
++
++        try:
++            raw_table = tables[self.name]
++        except KeyError:
++            # The table does not exist yet, so it is empty
++            raw_table = {}
++
++        # Convert the document IDs to the document ID class.
++        # This is required as the rest of TinyDB expects the document IDs
++        # to be an instance of ``self.document_id_class`` but the storage
++        # might convert dict keys to strings.
++        self._cache_table = {
++            self.document_id_class(doc_id): doc
++            for doc_id, doc in raw_table.items()
++        }
++
++        # Keep a string-keyed copy of the same data, ready to be written back
++        # as-is when the table contents change
++        self._cache_raw = dict(raw_table)
++
++        self._cache_valid = True
++
++    def _commit_write_cache(self):
++        """
++        Write the cached table data back to the storage.
++
++        The write always builds a new top-level dict rather than mutating one
++        in place: storages may hand out their own internal object (both
++        MemoryStorage and CachingMiddleware do), so modifying it would change
++        the storage's state even if the write itself failed.
++        """
++
++        # Convert the document IDs back to strings.
++        # This is required as some storages (most notably the JSON file
++        # format) don't support IDs other than strings.
++        self._cache_raw = {
++            str(doc_id): doc
++            for doc_id, doc in self._cache_table.items()
++        }
++
++        tables = self._storage.read()
++
++        if tables is None:
++            # The database is empty
++            tables = {}
++        else:
++            # Copy so the storage's own object is never mutated in place
++            tables = dict(tables)
++
++        tables[self.name] = self._cache_raw
++
++        # Write the newly updated data back to the storage
++        self._storage.write(tables)
++
+     def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
+         """
+         Perform a table update operation.
+@@ -853,6 +947,13 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The table contents are kept in a write-side cache (see
++        :meth:`_load_write_cache`), so consecutive update operations don't
++        have to re-read and re-convert the whole table from the storage every
++        time. The cache is dropped whenever it may no longer match the
++        storage: on any exception, or when another code path writes to the
++        storage directly (see :meth:`drop_table` / ``TinyDB.drop_tables``).
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -862,41 +963,30 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
+-
+-            if tables is None:
+-                # The database is empty
+-                tables = {}
+-
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
+-
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
++            self._load_write_cache()
++
++            # Perform the table update operation. The updater works on a
++            # copy of the cached data, so a failure halfway through (e.g. a
++            # duplicate document ID in ``insert_multiple``) leaves both the
++            # storage and the cache untouched: only completed updates are
++            # committed back.
++            updated_table = dict(self._cache_table)
++            updater(updated_table)
+ 
+             # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            self._cache_table = updated_table
++            self._commit_write_cache()
+         except BaseException:
++            # The cache no longer matches the storage (the update may have
++            # been applied in memory but never committed, or only partially
++            # so), so drop it and reload from the storage on the next
++            # operation. Otherwise later inserts would see documents that
++            # were never actually written. Also reset the ID counter: the
++            # document ID was computed *before* the update ran, so a failure
++            # anywhere here (the updater, or converting and writing back the
++            # data) would leave it out of sync with the actual table contents
++            # (see issue #657).
++            self._cache_valid = False
+             self._next_id = None
+             raise
+ 

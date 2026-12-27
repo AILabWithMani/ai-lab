@@ -1,0 +1,217 @@
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..4d37c43 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -3,16 +3,82 @@ Contains the :class:`base class <tinydb.storages.Storage>` for storages and
+ implementations.
+ """
+ 
++import errno
+ import io
+ import json
+ import os
++import tempfile
+ import warnings
+ from abc import ABC, abstractmethod
+-from typing import Any, Optional
++from contextlib import contextmanager
++from typing import Any, Iterator, Optional
++
++try:
++    import fcntl
++except ImportError:  # pragma: no cover - non POSIX platforms
++    fcntl = None  # type: ignore[assignment]
+ 
+ __all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
+ 
+ 
++@contextmanager
++def _file_lock(handle, shared: bool = False) -> Iterator[bool]:
++    """
++    Acquire an advisory lock on ``handle``'s file descriptor.
++
++    The lock is held by the *process*, not by the thread or the open file
++    description, so the kernel releases it automatically when the process
++    terminates - no matter whether that happened because of an exception, a
++    signal or the OOM killer. A crashed worker can therefore never block the
++    other workers permanently.
++
++    Yields ``True`` if locking is available on this platform and was acquired,
++    ``False`` otherwise (in which case callers fall back to their previous,
++    unsynchronized behaviour).
++    """
++    if fcntl is None:  # pragma: no cover - non POSIX platforms
++        yield False
++        return
++
++    fd = handle.fileno()
++    operation = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
++
++    try:
++        # Try a non-blocking acquire first so that the common uncontended case
++        # does not have to go through the blocking syscall at all. If another
++        # process holds the lock we wait for it instead of failing: waiting is
++        # what keeps concurrent updates from clobbering each other.
++        try:
++            fcntl.flock(fd, operation | fcntl.LOCK_NB)
++        except OSError as error:
++            if error.errno not in (errno.EACCES, errno.EAGAIN):
++                raise
++
++            fcntl.flock(fd, operation)
++    except OSError as error:  # pragma: no cover - defensive
++        raise IOError(
++            'Could not lock the database file (errno {})'.format(error.errno)
++        ) from error
++
++    try:
++        yield True
++    finally:
++        try:
++            fcntl.flock(fd, fcntl.LOCK_UN)
++        except OSError:  # pragma: no cover - defensive
++            pass
++
++
++@contextmanager
++def _no_lock() -> Iterator[bool]:
++    """
++    Stand-in for :func:`_file_lock` used when locking is unavailable.
++
++    Yields ``False`` to signal that the caller got no synchronization at all.
++    """
++    yield False
++
++
+ def touch(path: str, create_dirs: bool):
+     """
+     Create a file if it doesn't exist yet.
+@@ -120,24 +186,29 @@ class JSONStorage(Storage):
+         self._handle = open(path, mode=self._mode, encoding=encoding)
+ 
+     def close(self) -> None:
++        if self._lock_handle is not None:
++            self._lock_handle.close()
++            self._lock_handle = None
++
+         self._handle.close()
+ 
+     def read(self) -> Optional[dict[str, dict[str, Any]]]:
+         # Get the file size by moving the cursor to the file end and reading
+         # its location
+-        self._handle.seek(0, os.SEEK_END)
+-        size = self._handle.tell()
++        with self._shared_lock():
++            self._handle.seek(0, os.SEEK_END)
++            size = self._handle.tell()
+ 
+-        if not size:
+-            # File is empty, so we return ``None`` so TinyDB can properly
+-            # initialize the database
+-            return None
+-        else:
+-            # Return the cursor to the beginning of the file
+-            self._handle.seek(0)
++            if not size:
++                # File is empty, so we return ``None`` so TinyDB can properly
++                # initialize the database
++                return None
++            else:
++                # Return the cursor to the beginning of the file
++                self._handle.seek(0)
+ 
+-            # Load the JSON contents of the file
+-            return json.load(self._handle)
++                # Load the JSON contents of the file
++                return json.load(self._handle)
+ 
+     def write(self, data: dict[str, dict[str, Any]]):
+         # Move the cursor to the beginning of the file just in case
+@@ -146,19 +217,77 @@ class JSONStorage(Storage):
+         # Serialize the database state using the user-provided arguments
+         serialized = json.dumps(data, **self.kwargs)
+ 
+-        # Write the serialized data to the file
+-        try:
+-            self._handle.write(serialized)
+-        except io.UnsupportedOperation:
++        if not self._writable:
+             raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
+ 
+-        # Ensure the file has been written
+-        self._handle.flush()
+-        os.fsync(self._handle.fileno())
++        with self._exclusive_lock():
++            # Write the new contents into a temporary file next to the database
++            # and replace the old one atomically afterwards. Readers therefore
++            # always see either the complete old or the complete new data, also
++            # when this process is killed while writing.
++            fd, tmp_path = tempfile.mkstemp(
++                dir=os.path.dirname(os.path.abspath(self._path)),
++                prefix='.' + os.path.basename(self._path) + '.',
++                suffix='.tmp'
++            )
++
++            try:
++                with os.fdopen(fd, 'w', encoding=self._encoding) as tmp_handle:
++                    tmp_handle.write(serialized)
++
++                    # Ensure the file has been written before it becomes visible
++                    tmp_handle.flush()
++                    os.fsync(tmp_handle.fileno())
++
++                os.replace(tmp_path, self._path)
++            except BaseException:
++                try:
++                    os.unlink(tmp_path)
++                except OSError:
++                    pass
++
++                raise
++
++            # Reopen the database file so subsequent reads see the new contents
++            self._handle.close()
++            self._handle = open(self._path, mode=self._mode, encoding=self._encoding)
++
++    def _shared_lock(self):
++        """
++        Lock the database for reading.
++
++        Returns a no-op context manager when locking is unavailable or when the
++        file is opened read-only, as nothing can be corrupted in that case.
++        """
++        if not self._locking_enabled:
++            return _nullcontext()
++
++        return _file_lock(self._lock_handle, shared=True)
++
++    def _exclusive_lock(self):
++        """
++        Lock the database for writing.
++
++        Returns a no-op context manager when locking is unavailable or when the
++        file is opened read-only, as nothing can be corrupted in that case.
++        """
++        if not self._locking_enabled:
++            return _nullcontext()
++
++        return _file_lock(self._lock_handle)
++
++
++class _nullcontext:
++    """
++    Minimal stand-in for :func:`contextlib.nullcontext` used when locking is
++    unavailable.
++    """
++
++    def __enter__(self):
++        return False
+ 
+-        # Remove data that is behind the new cursor in case the file has
+-        # gotten shorter
+-        self._handle.truncate()
++    def __exit__(self, *args):
++        return False
+ 
+ 
+ class MemoryStorage(Storage):

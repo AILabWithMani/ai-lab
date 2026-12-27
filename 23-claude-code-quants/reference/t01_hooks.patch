@@ -1,0 +1,158 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..e400f17 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -84,6 +84,9 @@ class TinyDB(TableBase):
+     #: .. versionadded:: 4.0
+     default_storage_class = JSONStorage
+ 
++    #: Events that :meth:`on` accepts
++    EVENTS = ('insert', 'update', 'remove')
++
+     def __init__(self, *args, **kwargs) -> None:
+         """
+         Create a new instance of TinyDB.
+@@ -96,6 +99,7 @@ class TinyDB(TableBase):
+ 
+         self._opened = True
+         self._tables: dict[str, Table] = {}
++        self._hooks: dict[str, list] = {e: [] for e in self.EVENTS}
+ 
+     def __repr__(self):
+ 
+@@ -128,6 +132,7 @@ class TinyDB(TableBase):
+             return self._tables[name]
+ 
+         table = self.table_class(self.storage, name, **kwargs)
++        table._hooks = self._hooks
+         self._tables[name] = table
+ 
+         return table
+@@ -201,6 +206,23 @@ class TinyDB(TableBase):
+         # Store the updated data back to the storage
+         self.storage.write(data)
+ 
++    def on(self, event: str, callback) -> None:
++        """
++        Call ``callback(table_name, doc_ids)`` after every stored write of
++        kind ``event`` ('insert', 'update' or 'remove') on any table.
++        """
++        if event not in self._hooks:
++            raise ValueError(f'Unknown event {event!r}')
++        self._hooks[event].append(callback)
++
++    def off(self, event: str, callback) -> None:
++        """
++        Unregister a callback added with :meth:`on`.
++        """
++        if event not in self._hooks:
++            raise ValueError(f'Unknown event {event!r}')
++        self._hooks[event].remove(callback)
++
+     @property
+     def storage(self) -> Storage:
+         """
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..9bbd3e7 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -109,11 +109,19 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++        # event name -> list of callbacks, shared with the owning TinyDB
++        self._hooks: dict = {}
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+             self._update_table(lambda table: table.clear())
+ 
++    def _emit(self, event: str, doc_ids) -> None:
++        if not doc_ids:
++            return
++        for callback in list(self._hooks.get(event, ())):
++            callback(self.name, list(doc_ids))
++
+     def __repr__(self):
+         args = [
+             'name={!r}'.format(self.name),
+@@ -174,6 +182,7 @@ class Table:
+ 
+         # See below for details on ``Table._update``
+         self._update_table(updater)
++        self._emit('insert', [doc_id])
+ 
+         return doc_id
+ 
+@@ -230,6 +239,7 @@ class Table:
+ 
+         # See below for details on ``Table._update``
+         self._update_table(updater)
++        self._emit('insert', doc_ids)
+ 
+         return doc_ids
+ 
+@@ -515,6 +525,7 @@ class Table:
+ 
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
++            self._emit('update', updated_ids)
+ 
+             return updated_ids
+ 
+@@ -544,6 +555,7 @@ class Table:
+ 
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
++            self._emit('update', updated_ids)
+ 
+             return updated_ids
+ 
+@@ -563,6 +575,7 @@ class Table:
+ 
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
++            self._emit('update', updated_ids)
+ 
+             return updated_ids
+ 
+@@ -615,6 +628,7 @@ class Table:
+ 
+         # Perform the update operation (see _update_table for details)
+         self._update_table(updater)
++        self._emit('update', list(dict.fromkeys(updated_ids)))
+ 
+         return updated_ids
+ 
+@@ -700,6 +714,7 @@ class Table:
+ 
+             # Perform the remove operation
+             self._update_table(updater)
++            self._emit('remove', removed_ids)
+ 
+             return removed_ids
+ 
+@@ -730,6 +745,7 @@ class Table:
+ 
+             # Perform the remove operation
+             self._update_table(updater)
++            self._emit('remove', removed_ids)
+ 
+             return removed_ids
+ 
+@@ -741,7 +757,14 @@ class Table:
+         """
+ 
+         # Update the table by resetting all data
+-        self._update_table(lambda table: table.clear())
++        removed_ids: list = []
++
++        def updater(table: dict):
++            removed_ids.extend(table.keys())
++            table.clear()
++
++        self._update_table(updater)
++        self._emit('remove', removed_ids)
+ 
+         # Reset document ID counter
+         self._next_id = None

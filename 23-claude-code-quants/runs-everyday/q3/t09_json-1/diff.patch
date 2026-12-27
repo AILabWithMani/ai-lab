@@ -1,0 +1,36 @@
+diff --git a/tinyshop/cli.py b/tinyshop/cli.py
+index ef545d3..0223f7f 100644
+--- a/tinyshop/cli.py
++++ b/tinyshop/cli.py
+@@ -1,7 +1,9 @@
+ """Command line: python -m tinyshop.cli total apple=3 bread=1"""
+ import argparse
++import json
+ 
+ from .cart import Cart
++from .prices import calc_tax
+ 
+ 
+ def parse_items(pairs):
+@@ -17,10 +19,20 @@ def main(argv=None):
+     sub = p.add_subparsers(dest="cmd", required=True)
+     t = sub.add_parser("total", help="print the cart total")
+     t.add_argument("items", nargs="+", help="item=qty")
++    t.add_argument("--json", action="store_true", help="print JSON instead of $ line")
+     args = p.parse_args(argv)
+     cart = parse_items(args.items)
+     if args.cmd == "total":
+-        print(f"${cart.total():.2f}")
++        if args.json:
++            sub_total = cart.subtotal()
++            print(json.dumps({
++                "subtotal": sub_total,
++                "tax": calc_tax(sub_total),
++                "total": cart.total(),
++                "items": dict(cart.items),
++            }))
++        else:
++            print(f"${cart.total():.2f}")
+ 
+ 
+ if __name__ == "__main__":

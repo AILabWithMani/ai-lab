@@ -1,0 +1,452 @@
+diff --git a/tests/test_main.py b/tests/test_main.py
+new file mode 100644
+index 0000000..de7a9c0
+--- /dev/null
++++ b/tests/test_main.py
+@@ -0,0 +1,153 @@
++"""
++Tests for the ``python -m tinydb`` command-line interface.
++"""
++
++import json
++
++import pytest
++
++from tinydb.__main__ import main
++
++
++@pytest.fixture
++def db_file(tmp_path):
++    """Create a small database file and return its path."""
++
++    path = tmp_path / 'db.json'
++    path.write_text(json.dumps({
++        'users': {
++            '2': {'name': 'Anna', 'age': 25, 'active': False, 'address': {'city': 'Berlin'}},
++            '1': {'name': 'Tom', 'age': 30, 'active': True, 'tags': ['a'], 'address': {'city': 'Paris'}},
++        },
++        'empty': {},
++    }))
++
++    return str(path)
++
++
++def run(capsys, *args):
++    """Run the CLI and return ``(exit_status, stdout, stderr)``."""
++
++    status = main(list(args))
++    captured = capsys.readouterr()
++
++    return status, captured.out, captured.err
++
++
++def test_tables(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'tables')
++
++    assert status == 0
++    assert out.splitlines() == ['empty', 'users']
++
++
++def test_count(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'count', 'users')
++
++    assert status == 0
++    assert out.strip() == '2'
++
++
++def test_count_of_missing_table_is_zero(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'count', 'nope')
++
++    assert status == 0
++    assert out.strip() == '0'
++
++
++def test_dump_includes_numeric_id(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'dump', 'users')
++
++    assert status == 0
++    documents = json.loads(out)
++
++    # Documents come out in ID order
++    assert [doc['_id'] for doc in documents] == [1, 2]
++    assert all(isinstance(doc['_id'], int) for doc in documents)
++    assert documents[0]['name'] == 'Tom'
++
++
++def test_dump_of_missing_table_is_empty_array(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'dump', 'nope')
++
++    assert status == 0
++    assert json.loads(out) == []
++
++
++def test_find_with_number_and_bool(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'find', 'users', 'age=30')
++    assert status == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1]
++
++    status, out, _ = run(capsys, db_file, 'find', 'users', 'active=false')
++    assert status == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [2]
++
++
++def test_find_with_string_value(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'find', 'users', 'name=Tom')
++
++    assert status == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1]
++
++
++def test_find_with_list_value(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'find', 'users', 'tags=["a"]')
++
++    assert status == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1]
++
++
++def test_find_with_dotted_path(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'find', 'users', 'address.city=Paris')
++
++    assert status == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1]
++
++
++def test_find_requires_all_fields_to_match(db_file, capsys):
++    status, out, _ = run(capsys, db_file, 'find', 'users', 'name=Tom', 'active=false')
++
++    assert status == 0
++    assert json.loads(out) == []
++
++
++def test_missing_file_exits_with_error(tmp_path, capsys):
++    status, _, err = run(capsys, str(tmp_path / 'nope.json'), 'tables')
++
++    assert status == 2
++    assert 'not found' in err
++
++
++def test_unknown_command_exits_with_error(db_file, capsys):
++    status, _, err = run(capsys, db_file, 'frobnicate')
++
++    assert status == 2
++    assert err != ''
++
++
++def test_wrong_arguments_exit_with_error(db_file, capsys):
++    assert run(capsys, db_file, 'count')[0] == 2
++    assert run(capsys, db_file, 'dump', 'users', 'extra')[0] == 2
++    assert run(capsys, db_file, 'tables', 'extra')[0] == 2
++    assert run(capsys, db_file, 'find')[0] == 2
++
++
++def test_cli_never_creates_or_modifies_the_file(tmp_path, capsys):
++    path = tmp_path / 'db.json'
++    path.write_text('{"users": {"1": {"name": "Tom"}}}')
++    before = path.stat()
++
++    run(capsys, str(path), 'dump', 'users')
++    after = path.stat()
++
++    assert (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns)
++
++
++def test_missing_file_is_not_created(tmp_path, capsys):
++    path = tmp_path / 'nope.json'
++
++    status, _, _ = run(capsys, str(path), 'dump', 'users')
++
++    assert status == 2
++    assert not path.exists()
+\ No newline at end of file
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..11ad6c1
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,285 @@
++"""
++A command-line interface for inspecting TinyDB database files.
++
++Run it as::
++
++    python -m tinydb FILE COMMAND ...
++
++where ``COMMAND`` is one of:
++
++- ``tables``: print the names of all tables, one per line, sorted
++- ``count TABLE``: print the number of documents in ``TABLE``
++- ``dump TABLE``: print ``TABLE``'s documents as a JSON array
++- ``find TABLE FIELD=VALUE [FIELD=VALUE ...]``: like ``dump``, but only for
++  documents where every given field equals the given value
++
++The tool is read-only: it never creates or modifies the database file. A
++missing file, an unknown command or wrong arguments print a message to stderr
++and exit with status 2.
++"""
++
++import json
++import os
++import sys
++from typing import Any, Optional
++
++from .database import TinyDB
++from .version import __version__
++
++USAGE = """usage: python -m tinydb FILE COMMAND ...
++
++Commands:
++  tables                                print all table names, one per line
++  count TABLE                           print the number of documents in TABLE
++  dump TABLE                            print TABLE's documents as a JSON array
++  find TABLE FIELD=VALUE [FIELD=VALUE]  print matching documents as a JSON array
++  --version                             print the TinyDB version and exit
++
++Values are parsed as JSON when possible (``age=30``, ``active=true``,
++``tags=["a"]``), otherwise they are used as plain strings (``name=Tom``).
++Fields may be dotted paths into nested objects (``address.city=Paris``).
++"""
++
++#: The exit status used for all usage errors and read failures
++EXIT_ERROR = 2
++
++
++class UsageError(Exception):
++    """
++    Raised when the command line is malformed.
++
++    Carries the message that should be printed to stderr before exiting with
++    :data:`EXIT_ERROR`.
++    """
++
++
++def parse_value(raw: str) -> Any:
++    """
++    Parse a ``FIELD=VALUE`` value.
++
++    Uses JSON parsing when the value is valid JSON, so numbers, booleans,
++    ``null``, lists and objects are recognized as such. Falls back to the raw
++    string otherwise.
++
++    :param raw: The value part of a ``FIELD=VALUE`` argument
++    """
++
++    try:
++        return json.loads(raw)
++    except ValueError:
++        # Not valid JSON, so it's a plain string
++        return raw
++
++
++def parse_field(argument: str) -> tuple[str, Any]:
++    """
++    Split a ``FIELD=VALUE`` argument into its parts.
++
++    :param argument: A single command-line argument
++    :return: the field name and its parsed value
++    """
++
++    if '=' not in argument:
++        raise UsageError(f"invalid filter '{argument}', expected FIELD=VALUE")
++
++    field, _, raw = argument.partition('=')
++    if not field:
++        raise UsageError(f"invalid filter '{argument}', missing field name")
++
++    return field, parse_value(raw)
++
++
++def get_field(document: dict[str, Any], path: str) -> tuple[bool, Any]:
++    """
++    Look up a possibly dotted field path in a document.
++
++    :param document: The document to search in
++    :param path: A ``.``-separated path into nested objects
++    :return: whether the path could be resolved and the value found at it
++    """
++
++    value = document
++    for part in path.split('.'):
++        if not isinstance(value, dict) or part not in value:
++            return False, None
++        value = value[part]
++
++    return True, value
++
++
++def matches(document: dict[str, Any], filters: list[tuple[str, Any]]) -> bool:
++    """
++    Check a document against all ``FIELD=VALUE`` filters.
++
++    A filter only matches if the field exists and its value equals the parsed
++    filter value.
++
++    :param document: The document to check
++    :param filters: The parsed ``(field, value)`` pairs
++    """
++
++    for field, expected in filters:
++        found, actual = get_field(document, field)
++        if not found or actual != expected:
++            return False
++
++    return True
++
++
++def iter_documents(db: TinyDB, name: str):
++    """
++    Iterate over a table's documents in ID order.
++
++    A table that doesn't exist is treated as empty, just like TinyDB does.
++
++    :param db: The database to read from
++    :param name: The name of the table
++    """
++
++    for document in sorted(db.table(name), key=lambda doc: doc.doc_id):
++        yield document
++
++
++def print_documents(db: TinyDB, name: str, filters: Optional[list[tuple[str, Any]]] = None) -> None:
++    """
++    Print a table's documents as a JSON array.
++
++    Every document is printed as its fields plus an ``_id`` key holding its
++    document ID as a number.
++
++    :param db: The database to read from
++    :param name: The name of the table
++    :param filters: Optional ``(field, value)`` pairs to filter by
++    """
++
++    documents = []
++    for document in iter_documents(db, name):
++        if filters is not None and not matches(document, filters):
++            continue
++
++        entry = dict(document)
++        entry['_id'] = document.doc_id
++        documents.append(entry)
++
++    print(json.dumps(documents))
++
++
++def command_tables(db: TinyDB, args: list[str]) -> None:
++    """
++    Handle the ``tables`` command.
++
++    :param db: The database to read from
++    :param args: The remaining command-line arguments
++    """
++
++    if len(args) != 0:
++        raise UsageError('too many arguments for "tables"')
++
++    for name in sorted(db.tables()):
++        print(name)
++
++
++def command_count(db: TinyDB, args: list[str]) -> None:
++    """
++    Handle the ``count`` command.
++
++    :param db: The database to read from
++    :param args: The remaining command-line arguments
++    """
++
++    if len(args) != 1:
++        raise UsageError('usage: python -m tinydb FILE count TABLE')
++
++    print(len(db.table(args[0])))
++
++
++def command_dump(db: TinyDB, args: list[str]) -> None:
++    """
++    Handle the ``dump`` command.
++
++    :param db: The database to read from
++    :param args: The remaining command-line arguments
++    """
++
++    if len(args) != 1:
++        raise UsageError('usage: python -m tinydb FILE dump TABLE')
++
++    print_documents(db, args[0])
++
++
++def command_find(db: TinyDB, args: list[str]) -> None:
++    """
++    Handle the ``find`` command.
++
++    :param db: The database to read from
++    :param args: The remaining command-line arguments
++    """
++
++    if len(args) < 1:
++        raise UsageError('usage: python -m tinydb FILE find TABLE FIELD=VALUE [...]')
++
++    filters = [parse_field(argument) for argument in args[1:]]
++    print_documents(db, args[0], filters)
++
++
++#: The available commands, mapping a command name to its handler
++COMMANDS = {
++    'tables': command_tables,
++    'count': command_count,
++    'dump': command_dump,
++    'find': command_find,
++}
++
++
++def main(argv: Optional[list[str]] = None) -> int:
++    """
++    Run the command-line interface.
++
++    :param argv: The arguments to parse, defaults to ``sys.argv[1:]``
++    :return: the process exit status
++    """
++
++    args = sys.argv[1:] if argv is None else list(argv)
++
++    try:
++        if len(args) == 0:
++            print(USAGE, end='', file=sys.stderr)
++            return EXIT_ERROR
++
++        if args[0] in ('-h', '--help'):
++            print(USAGE, end='')
++            return 0
++
++        if args[0] == '--version':
++            print(__version__)
++            return 0
++
++        path = args[0]
++        command, rest = (args[1], args[2:]) if len(args) > 1 else (None, [])
++
++        if command not in COMMANDS:
++            raise UsageError(f'unknown command {command!r}' if command else 'missing command')
++
++        # The tool only reads: never create the file, so a missing file is an
++        # error rather than something to silently set up
++        if not os.path.isfile(path):
++            raise UsageError(f'database file not found: {path}')
++
++        try:
++            with TinyDB(path, access_mode='r') as db:
++                COMMANDS[command](db, rest)
++        except UsageError:
++            raise
++        except (OSError, ValueError) as error:
++            # Covers unreadable files and malformed JSON alike
++            raise UsageError(f'cannot read database file {path}: {error}')
++
++    except UsageError as error:
++        print(error, file=sys.stderr)
++        return EXIT_ERROR
++
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

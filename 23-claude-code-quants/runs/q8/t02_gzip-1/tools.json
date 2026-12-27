@@ -1,0 +1,30 @@
+{
+ "steps": 53,
+ "calls": {
+  "Bash": 28,
+  "Read": 14,
+  "Edit": 11
+ },
+ "tool_errors": 4,
+ "errors_by_tool": {
+  "Bash": 4
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 8, in <module>\n  File \"/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py\", line 430, in seek\n    raise OSError('Negative seek in write mode')\nOSError: Negative seek in write mode"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nmode: 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 12, in <module>\n  File \"/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py\", line 309, in write\n    raise OSError(errno.EBADF, \"write() on read-only GzipFile object\")\nOSError: [Errno"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 9, in <module>\n  File \"/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/gzip.py\", line 65, in open\n    binary_file = GzipFile(filename, gz_mode, compresslevel)\n                  ^^^^^^^^^^^^^^^^^^"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 32, in <module>\n  File \"/tmp/ailab23-q8-t02_gzip-1-phtle8fb/repo/tinydb/database.py\", line 109, in __init__\n    self._storage: Storage = storage(*args, **kwargs)\n                             ^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: Me"
+  }
+ ]
+}

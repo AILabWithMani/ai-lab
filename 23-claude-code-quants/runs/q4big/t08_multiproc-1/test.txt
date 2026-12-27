@@ -1,0 +1,21 @@
+..F...                                                                   [100%]
+=================================== FAILURES ===================================
+_______________ test_search_not_stale_after_other_handle_writes ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1077/test_search_not_stale_after_ot0')
+
+    def test_search_not_stale_after_other_handle_writes(tmp_path):
+        path = str(tmp_path / 'db.json')
+        a, b = TinyDB(path), TinyDB(path)
+        a.insert({'n': 1})
+        assert len(a.search(Q.n == 1)) == 1          # cached in a
+        b.update({'n': 2})                            # same file size, same instant
+>       assert a.search(Q.n == 1) == []
+E       AssertionError: assert [{'n': 1}] == []
+E         
+E         Left contains one more item: {'n': 1}
+E         Use -v to get more diff
+
+hidden_t08_multiproc.py:67: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t08_multiproc.py::test_search_not_stale_after_other_handle_writes

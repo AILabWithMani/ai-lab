@@ -1,0 +1,50 @@
+diff --git a/tinyshop/cart.py b/tinyshop/cart.py
+index e73543a..33c2e02 100644
+--- a/tinyshop/cart.py
++++ b/tinyshop/cart.py
+@@ -1,10 +1,11 @@
+ """A shopping cart."""
+-from .prices import price_of, calc_tax
++from .prices import CODES, discount, price_of, calc_tax
+ 
+ 
+ class Cart:
+     def __init__(self):
+         self.items = {}
++        self.code = None
+ 
+     def add(self, item, qty=1):
+         self.items[item] = self.items.get(item, 0) + qty
+@@ -12,9 +13,21 @@ class Cart:
+     def remove(self, item):
+         del self.items[item]
+ 
++    def apply_code(self, code):
++        key = code.strip().upper()
++        if key not in CODES:
++            raise ValueError(f"unknown discount code: {code!r}")
++        self.code = key
++
+     def subtotal(self):
+         return round(sum(price_of(item) for item in self.items), 2)
+ 
+-    def total(self):
++    def discounted_subtotal(self):
+         sub = self.subtotal()
++        if self.code is None:
++            return sub
++        return discount(sub, CODES[self.code])
++
++    def total(self):
++        sub = self.discounted_subtotal()
+         return round(sub + calc_tax(sub), 2)
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..6b18e9f 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -16,4 +16,4 @@ def calc_tax(amount):
+ 
+ 
+ def discount(amount, rate):
+-    return int(amount * (1 - rate) * 100) / 100
++    return round(amount * (1 - rate), 2)

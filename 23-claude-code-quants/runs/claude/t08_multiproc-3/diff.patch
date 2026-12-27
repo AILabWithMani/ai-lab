@@ -1,0 +1,609 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..32ad52a 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -3,6 +3,7 @@ This module contains the main component of TinyDB: the database.
+ """
+ 
+ from collections.abc import Iterator
++from contextlib import nullcontext
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -185,21 +186,25 @@ class TinyDB(TableBase):
+         if name in self._tables:
+             del self._tables[name]
+ 
+-        data = self.storage.read()
++        # Hold the storage lock from reading to writing, so changes made by
++        # other processes in the meantime aren't lost
++        lock = getattr(self.storage, 'lock', None)
++        with lock() if lock is not None else nullcontext():
++            data = self.storage.read()
+ 
+-        # The database is uninitialized, there's nothing to do
+-        if data is None:
+-            return
++            # The database is uninitialized, there's nothing to do
++            if data is None:
++                return
+ 
+-        # The table does not exist, there's nothing to do
+-        if name not in data:
+-            return
++            # The table does not exist, there's nothing to do
++            if name not in data:
++                return
+ 
+-        # Remove the table from the data dict
+-        del data[name]
++            # Remove the table from the data dict
++            del data[name]
+ 
+-        # Store the updated data back to the storage
+-        self.storage.write(data)
++            # Store the updated data back to the storage
++            self.storage.write(data)
+ 
+     @property
+     def storage(self) -> Storage:
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..8de6727 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -3,12 +3,17 @@ Contains the :class:`base class <tinydb.storages.Storage>` for storages and
+ implementations.
+ """
+ 
+-import io
++import fcntl
+ import json
+ import os
++import stat
++import tempfile
++import threading
+ import warnings
+ from abc import ABC, abstractmethod
+-from typing import Any, Optional
++from collections.abc import Iterator
++from contextlib import contextmanager
++from typing import IO, Any, Optional
+ 
+ __all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
+ 
+@@ -75,10 +80,48 @@ class Storage(ABC):
+ 
+         pass
+ 
++    @contextmanager
++    def lock(self) -> Iterator[None]:
++        """
++        Optional: Hold an exclusive lock on the stored data for the duration
++        of the ``with`` block, so that a read followed by a write is atomic
++        with respect to other users of the same data (e.g. other processes).
++
++        The default does nothing, which is fine for storages that are only
++        used by a single process.
++        """
++
++        yield
++
++    def revision(self) -> Optional[Any]:
++        """
++        Optional: Return a token that changes whenever the stored data may
++        have been changed by someone else (e.g. another process). Used to
++        invalidate the query cache.
++
++        The default returns ``None``, meaning the data is only changed
++        through this storage instance.
++        """
++
++        return None
++
+ 
+ class JSONStorage(Storage):
+     """
+     Store the data in a JSON file.
++
++    Several processes (on the same host) may safely share one file:
++
++    - every write replaces the file atomically (write a temporary file,
++      ``fsync`` it, then ``os.replace`` it over the database file), so the
++      file always holds either the complete old or the complete new data,
++      even if a process is killed in the middle of a write;
++    - read-modify-write cycles are serialized with an exclusive ``flock``
++      on a sidecar ``<path>.lock`` file (see :meth:`lock`). The kernel
++      drops the lock when the holding process exits or dies, so a failed
++      process never blocks the others;
++    - every read opens the file anew, so it always sees the latest data
++      written by any process.
+     """
+ 
+     def __init__(self, path: str, create_dirs=False, encoding=None, access_mode='r+', **kwargs):
+@@ -103,6 +146,7 @@ class JSONStorage(Storage):
+         super().__init__()
+ 
+         self._mode = access_mode
++        self._encoding = encoding
+         self.kwargs = kwargs
+ 
+         if access_mode not in ('r', 'rb', 'r+', 'rb+'):
+@@ -111,54 +155,162 @@ class JSONStorage(Storage):
+                 'or \'rb+\' can cause data loss or corruption'
+             )
+ 
++        self._binary = 'b' in self._mode
++        self._writable = any(c in self._mode for c in ('+', 'w', 'a'))
++
+         # Create the file if it doesn't exist and creating is allowed by the
+         # access mode
+-        if any([character in self._mode for character in ('+', 'w', 'a')]):  # any of the writing modes
++        if self._writable:
+             touch(path, create_dirs=create_dirs)
+ 
+-        # Open the file for reading/writing
+-        self._handle = open(path, mode=self._mode, encoding=encoding)
++        # Resolve symlinks once, so all processes agree on the file that is
++        # replaced on write and on the lock file that guards it.
++        self._path = os.path.realpath(path)
++        self._lock_path = self._path + '.lock'
++
++        # Lock state (the lock is re-entrant within this process)
++        self._thread_lock = threading.RLock()
++        self._lock_depth = 0
++        self._lock_file: Optional[IO] = None
++        self._removed_stale_files = False
++
++        # Handle to the file version that was read last. Files are never
++        # modified in place, so keeping it open also pins its inode: no
++        # later version of the file can get the same inode number, which
++        # makes the inode a reliable part of :meth:`revision`.
++        self._handle = self._open_for_reading()
++
++    def _open_for_reading(self) -> IO:
++        return open(self._path, mode='rb' if self._binary else 'r',
++                    encoding=None if self._binary else self._encoding)
+ 
+     def close(self) -> None:
+         self._handle.close()
+ 
++    @contextmanager
++    def lock(self) -> Iterator[None]:
++        """
++        Hold an exclusive inter-process lock on the database file.
++
++        Use this to make a read-modify-write sequence atomic with respect to
++        other processes. The lock is re-entrant within a process. Read-only
++        storages don't lock, as they never write.
++        """
++        if not self._writable:
++            yield
++            return
++
++        with self._thread_lock:
++            if self._lock_depth == 0:
++                # Open the lock file anew on every acquisition: flock locks
++                # belong to the open file description, which a forked child
++                # would otherwise share with its parent.
++                lock_file = open(self._lock_path, 'a')
++                try:
++                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
++                except BaseException:
++                    lock_file.close()
++                    raise
++                self._lock_file = lock_file
++
++            self._lock_depth += 1
++            try:
++                yield
++            finally:
++                self._lock_depth -= 1
++                if self._lock_depth == 0:
++                    lock_file, self._lock_file = self._lock_file, None
++                    # Closing the file releases the lock
++                    lock_file.close()  # type: ignore[union-attr]
++
++    def revision(self) -> Optional[tuple]:
++        """
++        Return a token that changes whenever the file has been rewritten
++        (by any process), without reading or parsing the file.
++        """
++        try:
++            st = os.stat(self._path)
++        except FileNotFoundError:
++            return None
++        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
++
+     def read(self) -> Optional[dict[str, dict[str, Any]]]:
+-        # Get the file size by moving the cursor to the file end and reading
+-        # its location
+-        self._handle.seek(0, os.SEEK_END)
+-        size = self._handle.tell()
++        # Open the file anew, as another process may have replaced it since
++        # the last read. Each version of the file is complete and never
++        # changes once it is in place, so no lock is needed for reading.
++        handle = self._open_for_reading()
++        old_handle, self._handle = self._handle, handle
++        old_handle.close()
+ 
+-        if not size:
++        content = handle.read()
++
++        if not content:
+             # File is empty, so we return ``None`` so TinyDB can properly
+             # initialize the database
+             return None
+-        else:
+-            # Return the cursor to the beginning of the file
+-            self._handle.seek(0)
+ 
+-            # Load the JSON contents of the file
+-            return json.load(self._handle)
++        # Load the JSON contents of the file
++        return json.loads(content)
+ 
+     def write(self, data: dict[str, dict[str, Any]]):
+-        # Move the cursor to the beginning of the file just in case
+-        self._handle.seek(0)
++        if not self._writable:
++            raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
+ 
+         # Serialize the database state using the user-provided arguments
+         serialized = json.dumps(data, **self.kwargs)
+ 
+-        # Write the serialized data to the file
+-        try:
+-            self._handle.write(serialized)
+-        except io.UnsupportedOperation:
+-            raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
+-
+-        # Ensure the file has been written
+-        self._handle.flush()
+-        os.fsync(self._handle.fileno())
+-
+-        # Remove data that is behind the new cursor in case the file has
+-        # gotten shorter
+-        self._handle.truncate()
++        directory, name = os.path.split(self._path)
++        tmp_prefix, tmp_suffix = '.' + name + '.', '.tmp'
++
++        with self.lock():
++            if not self._removed_stale_files:
++                # Temporary files only exist while their writer holds the
++                # lock, so any we find now were left behind by a process
++                # that was killed while writing
++                self._removed_stale_files = True
++                for entry in os.listdir(directory or '.'):
++                    if entry.startswith(tmp_prefix) and entry.endswith(tmp_suffix):
++                        try:
++                            os.unlink(os.path.join(directory, entry))
++                        except OSError:
++                            pass
++
++            fd, tmp_path = tempfile.mkstemp(
++                dir=directory, prefix=tmp_prefix, suffix=tmp_suffix
++            )
++            try:
++                with open(fd, 'wb' if self._binary else 'w',
++                          encoding=None if self._binary else self._encoding) as f:
++                    # Keep the permissions of the file we are replacing
++                    # (``mkstemp`` creates the file as 0600)
++                    try:
++                        mode = stat.S_IMODE(os.stat(self._path).st_mode)
++                    except FileNotFoundError:
++                        pass
++                    else:
++                        os.fchmod(f.fileno(), mode)
++
++                    f.write(serialized.encode('utf-8') if self._binary else serialized)
++
++                    # Ensure the data is on disk before it becomes visible
++                    f.flush()
++                    os.fsync(f.fileno())
++
++                # Atomically swap in the new file
++                os.replace(tmp_path, self._path)
++            except BaseException:
++                try:
++                    os.unlink(tmp_path)
++                except OSError:
++                    pass
++                raise
++
++            # Persist the rename itself
++            dir_fd = os.open(directory or '.', os.O_RDONLY)
++            try:
++                os.fsync(dir_fd)
++            finally:
++                os.close(dir_fd)
+ 
+ 
+ class MemoryStorage(Storage):
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..eb35e3a 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,8 +4,10 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from contextlib import nullcontext
+ from typing import (
+     Any,
++    ContextManager,
+     NoReturn,
+     Optional,
+     Union,
+@@ -109,10 +111,14 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++        # Storage revision the query cache contents belong to
++        self._cache_revision: Any = self._storage_revision()
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
++        # The updater leaves the table untouched, so documents another
++        # process inserted in the meantime are kept too.
+         if persist_empty and not self._read_table():
+-            self._update_table(lambda table: table.clear())
++            self._update_table(lambda table: None)
+ 
+     def __repr__(self):
+         args = [
+@@ -153,16 +159,27 @@ class Table:
+         if isinstance(document, self.document_class):
+             # For a `Document` object we use the specified ID
+             doc_id = document.doc_id
+-
+-            # We also reset the stored next ID so the next insert won't
+-            # re-use document IDs by accident when storing an old value
+-            self._next_id = None
+         else:
+-            # In all other cases we use the next free ID
++            # In all other cases we use the next free ID. This is only a
++            # lower bound: another process may have inserted documents in
++            # the meantime, so the final ID is determined in the updater.
+             doc_id = self._get_next_id()
+ 
+         # Now, we update the table and add the document
+         def updater(table: dict):
++            nonlocal doc_id
++
++            if isinstance(document, self.document_class):
++                # We also reset the stored next ID so the next insert won't
++                # re-use document IDs by accident when storing an old value
++                self._next_id = None
++            else:
++                # Pick the next free ID based on the latest table contents
++                # (which we hold the storage lock for), but not lower than
++                # the ID determined above
++                self._next_id = doc_id
++                doc_id = self._get_next_id(table)
++
+             if doc_id in table:
+                 raise ValueError(f'Document with ID {str(doc_id)} '
+                                  f'already exists')
+@@ -215,16 +232,7 @@ class Table:
+                 # Generate new document ID for this document.
+                 # Allocate from the in-progress table, not storage, so a
+                 # Document inserted earlier in this batch is visible.
+-                next_id = self._next_id
+-                if next_id is None:
+-                    if table:
+-                        next_id = max(
+-                            self.document_id_class(i) for i in table.keys()
+-                        ) + 1
+-                    else:
+-                        next_id = 1
+-                self._next_id = next_id
+-                doc_id = self._get_next_id()
++                doc_id = self._get_next_id(table)
+                 doc_ids.append(doc_id)
+                 table[doc_id] = dict(document)
+ 
+@@ -261,6 +269,13 @@ class Table:
+         :returns: list of matching documents
+         """
+ 
++        # Discard the query cache if the data has been changed by someone
++        # else (e.g. another process) since the cached results were computed
++        revision = self._storage_revision()
++        if revision != self._cache_revision:
++            self._query_cache.clear()
++            self._cache_revision = revision
++
+         # First, we check the query cache to see if it has results for this
+         # query
+         cached_results = self._query_cache.get(cond)
+@@ -291,7 +306,9 @@ class Table:
+         # are cacheable.
+         is_cacheable: Callable[[], bool] = getattr(cond, 'is_cacheable',
+                                                    lambda: True)
+-        if is_cacheable():
++        # Don't cache results if the data changed while we were searching,
++        # as we can't tell which version the results belong to
++        if is_cacheable() and self._storage_revision() == revision:
+             # Update the query cache
+             self._query_cache[cond] = docs[:]
+ 
+@@ -647,18 +664,21 @@ class Table:
+                              "specify a doc_id. Hint: use a table.Document "
+                              "object.")
+ 
+-        # Perform the update operation. ``update`` returns an empty list
+-        # when no existing document matches the doc_id / query, in which
+-        # case we fall through to insert below.
+-        updated_docs = self.update(document, cond, doc_ids)
++        # Hold the storage lock across both steps, so no other process can
++        # insert a matching document between the update and the insert
++        with self._storage_lock():
++            # Perform the update operation. ``update`` returns an empty list
++            # when no existing document matches the doc_id / query, in which
++            # case we fall through to insert below.
++            updated_docs = self.update(document, cond, doc_ids)
+ 
+-        # If documents have been updated: return their IDs
+-        if updated_docs:
+-            return updated_docs
++            # If documents have been updated: return their IDs
++            if updated_docs:
++                return updated_docs
+ 
+-        # There are no documents that match the specified query -> insert the
+-        # data as a new document
+-        return [self.insert(document)]
++            # There are no documents that match the specified query -> insert
++            # the data as a new document
++            return [self.insert(document)]
+ 
+     def remove(
+         self,
+@@ -781,11 +801,32 @@ class Table:
+             # Convert documents to the document class
+             yield self.document_class(doc, self.document_id_class(doc_id))
+ 
+-    def _get_next_id(self):
++    def _get_next_id(self, table: Optional[Mapping] = None):
+         """
+         Return the ID for a newly inserted document.
++
++        :param table: the current table contents. When given (as is done
++                      inside ``_update_table``), the ID is guaranteed to be
++                      larger than every ID in it, even if the table has been
++                      changed by another process since the next ID was
++                      cached.
+         """
+ 
++        if table is not None:
++            if table:
++                next_id = max(self.document_id_class(i) for i in table) + 1
++            else:
++                next_id = 1
++
++            # Never hand out an ID lower than the cached one, so IDs of
++            # documents removed by this instance are not reused
++            if self._next_id is not None and self._next_id > next_id:
++                next_id = self._next_id
++
++            self._next_id = next_id + 1
++
++            return next_id
++
+         # If we already know the next ID
+         if self._next_id is not None:
+             next_id = self._next_id
+@@ -855,50 +896,78 @@ class Table:
+         document class, as the table data will *not* be returned to the user.
+         """
+ 
+-        # Inserting a document computes the next document ID *before*
+-        # the table update runs, so a failure anywhere in this method
++        # Inserting a document advances the cached next document ID
++        # while the update runs, so a failure anywhere in this method
+         # (the updater, or converting and writing back the data) would
+         # leave the cached ID counter out of sync with the actual table
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
+-
+-            if tables is None:
+-                # The database is empty
+-                tables = {}
+-
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
+-
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
+-
+-            # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            # Hold the storage lock from reading to writing, so the update is
++            # based on the latest data and no concurrent update by another
++            # process is lost
++            with self._storage_lock():
++                self._locked_update_table(updater)
+         except BaseException:
+             self._next_id = None
+             raise
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++    def _locked_update_table(self, updater: Callable[[dict[int, Mapping]], None]):
++        """
++        The read-modify-write part of ``_update_table``. Must be called with
++        the storage lock held.
++        """
++
++        tables = self._storage.read()
++
++        if tables is None:
++            # The database is empty
++            tables = {}
++
++        try:
++            raw_table = tables[self.name]
++        except KeyError:
++            # The table does not exist yet, so it is empty
++            raw_table = {}
++
++        # Convert the document IDs to the document ID class.
++        # This is required as the rest of TinyDB expects the document IDs
++        # to be an instance of ``self.document_id_class`` but the storage
++        # might convert dict keys to strings.
++        table = {
++            self.document_id_class(doc_id): doc
++            for doc_id, doc in raw_table.items()
++        }
++
++        # Perform the table update operation
++        updater(table)
++
++        # Convert the document IDs back to strings.
++        # This is required as some storages (most notably the JSON file
++        # format) don't support IDs other than strings.
++        tables[self.name] = {
++            str(doc_id): doc
++            for doc_id, doc in table.items()
++        }
++
++        # Write the newly updated data back to the storage
++        self._storage.write(tables)
++
++    def _storage_lock(self) -> ContextManager:
++        """
++        Return the storage's inter-process lock (a no-op for storages that
++        don't provide one).
++        """
++        lock = getattr(self._storage, 'lock', None)
++        return lock() if lock is not None else nullcontext()
++
++    def _storage_revision(self) -> Any:
++        """
++        Return the storage's revision token (``None`` for storages that
++        don't provide one).
++        """
++        revision = getattr(self._storage, 'revision', None)
++        return revision() if revision is not None else None

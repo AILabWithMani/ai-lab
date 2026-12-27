@@ -1,0 +1,22 @@
+{
+ "steps": 12,
+ "calls": {
+  "Bash": 9,
+  "Read": 1,
+  "Edit": 2
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Bash": 2
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n# tinyshop\n\nA tiny shop: prices, a cart, stock levels and a command line.\n\n    python -m tinyshop.cli total apple=3 bread=1\n    python -m pytest -q\n---"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 2, in <module>\nModuleNotFoundError: No module named 'tinyshop'"
+  }
+ ]
+}

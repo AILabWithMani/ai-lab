@@ -1,0 +1,185 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..51c487b
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,178 @@
++"""
++Command-line interface for inspecting a TinyDB database file.
++
++Usage::
++
++    python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables                            print the table names, one per line, sorted
++    count TABLE                       print the number of documents in TABLE
++    dump TABLE                        print TABLE's documents as a JSON array
++    find TABLE FIELD=VALUE [FIELD=VALUE ...]
++                                      like dump, but only for documents where
++                                      every given field equals the value
++
++The database file is only ever opened for reading: this tool never creates
++or modifies it. Errors (missing file, unknown command, wrong arguments) are
++printed to stderr and exit with status 2.
++"""
++
++import json
++import sys
++
++from .storages import JSONStorage
++
++USAGE = 'usage: python -m tinydb FILE COMMAND ...'
++
++
++def fail(message):
++    """Print an error message to stderr and exit with status 2."""
++    print(f'error: {message}', file=sys.stderr)
++    sys.exit(2)
++
++
++def read_data(path):
++    """
++    Read the database contents from ``path`` without ever creating or
++    modifying the file.
++
++    The access mode 'r' is used on purpose: it opens the file read-only and,
++    unlike the default 'r+', does not create the file when it is missing.
++    A missing file raises FileNotFoundError, which maps to exit status 2.
++    """
++    storage = JSONStorage(path, access_mode='r')
++    try:
++        return storage.read() or {}
++    finally:
++        storage.close()
++
++
++def get_table(data, name):
++    """Return the raw table mapping for ``name`` (empty if it doesn't exist)."""
++    table = data.get(name)
++    return table if isinstance(table, dict) else {}
++
++
++def documents_in_order(raw_table):
++    """
++    Yield ``(doc_id, document)`` pairs sorted by document ID.
++
++    Document IDs are stored as strings in the JSON file, so they are
++    converted to integers for ordering and output.
++    """
++    return sorted(
++        ((int(doc_id), doc) for doc_id, doc in raw_table.items()),
++        key=lambda item: item[0],
++    )
++
++
++def format_document(doc_id, document):
++    """Return the document's fields plus its ``_id``, as a JSON string."""
++    output = dict(document)
++    output['_id'] = doc_id
++    return json.dumps(output)
++
++
++def parse_value(value):
++    """Parse a VALUE argument as JSON when valid, else keep it a plain string."""
++    try:
++        return json.loads(value)
++    except (ValueError, TypeError):
++        return value
++
++
++def get_field(document, path):
++    """
++    Get the value at a dotted field path inside ``document``.
++
++    Returns ``(found, value)``; ``found`` is False when any part of the path
++    is missing or not a dict.
++    """
++    current = document
++    for key in path.split('.'):
++        if not isinstance(current, dict) or key not in current:
++            return False, None
++        current = current[key]
++    return True, current
++
++
++def matches(document, conditions):
++    """Check a document against all (field_path, expected_value) conditions."""
++    for path, expected in conditions:
++        found, value = get_field(document, path)
++        if not found or value != expected:
++            return False
++    return True
++
++
++def print_documents(documents):
++    """Print documents as a JSON array, one document per line."""
++    print('[')
++    for index, (doc_id, document) in enumerate(documents):
++        comma = ',' if index < len(documents) - 1 else ''
++        print(f'  {format_document(doc_id, document)}{comma}')
++    print(']')
++
++
++def main(argv=None):
++    args = list(sys.argv[1:] if argv is None else argv)
++
++    if len(args) < 2:
++        fail(f'expected FILE and COMMAND\n{USAGE}')
++
++    path, command, rest = args[0], args[1], args[2:]
++
++    try:
++        data = read_data(path)
++    except FileNotFoundError:
++        fail(f'database file not found: {path}')
++    except (OSError, ValueError) as error:
++        # OSError covers permission problems and reading a directory;
++        # ValueError covers invalid JSON in the database file.
++        fail(f'cannot read database file {path}: {error}')
++
++    if command == 'tables':
++        if rest:
++            fail(f'tables takes no arguments\n{USAGE}')
++        for name in sorted(data):
++            print(name)
++        return
++
++    if command == 'count':
++        if len(rest) != 1:
++            fail(f'count requires exactly one table name\n{USAGE}')
++        print(len(get_table(data, rest[0])))
++        return
++
++    if command == 'dump':
++        if len(rest) != 1:
++            fail(f'dump requires exactly one table name\n{USAGE}')
++        print_documents(documents_in_order(get_table(data, rest[0])))
++        return
++
++    if command == 'find':
++        if len(rest) < 2:
++            fail(
++                'find requires a table name and at least one FIELD=VALUE '
++                f'argument\n{USAGE}'
++            )
++        conditions = []
++        for argument in rest[1:]:
++            field, separator, value = argument.partition('=')
++            if not separator or not field:
++                fail(f'invalid condition: {argument!r} (expected FIELD=VALUE)')
++            conditions.append((field, parse_value(value)))
++        raw_table = get_table(data, rest[0])
++        print_documents([
++            (doc_id, document)
++            for doc_id, document in documents_in_order(raw_table)
++            if matches(document, conditions)
++        ])
++        return
++
++    fail(f'unknown command: {command}\n{USAGE}')
++
++
++if __name__ == '__main__':
++    main()
+\ No newline at end of file

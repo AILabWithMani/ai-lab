@@ -1,0 +1,18 @@
+{
+ "steps": 11,
+ "calls": {
+  "Bash": 3,
+  "Read": 6,
+  "Edit": 2
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n$2.97\n{\"subtotal\": 2.75, \"tax\": 0.22, \"total\": 2.97, \"items\": {\"apple\": 3, \"bread\": 1}}\n.F                                                                       [100%]\n=================================== FAILURES ===================================\n_____________________ test_discount_rou"
+  }
+ ]
+}

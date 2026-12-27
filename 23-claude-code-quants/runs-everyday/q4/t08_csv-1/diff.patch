@@ -1,0 +1,41 @@
+diff --git a/tinyshop/files.py b/tinyshop/files.py
+new file mode 100644
+index 0000000..4b9f550
+--- /dev/null
++++ b/tinyshop/files.py
+@@ -0,0 +1,34 @@
++"""Load a cart from a CSV file of ``item,qty`` lines."""
++from .cart import Cart
++
++HEADER = ("item", "qty")
++
++
++def load_cart(path):
++    """Read *path* and return the Cart it describes.
++
++    Each non-blank line is ``item,qty``. Blank lines and lines starting
++    with ``#`` are skipped, an optional ``item,qty`` header line is
++    ignored, and surrounding whitespace on either value is allowed.
++    """
++    cart = Cart()
++    with open(path) as f:
++        for lineno, line in enumerate(f, 1):
++            line = line.strip()
++            if not line or line.startswith("#"):
++                continue
++            item, sep, qty = line.partition(",")
++            item = item.strip()
++            qty = qty.strip()
++            if not sep:
++                raise ValueError(f"{path}:{lineno}: expected 'item,qty', got {line!r}")
++            if (item, qty) == HEADER:
++                continue
++            try:
++                qty = int(qty)
++            except ValueError:
++                raise ValueError(
++                    f"{path}:{lineno}: quantity must be an integer, got {qty!r}"
++                ) from None
++            cart.add(item, qty)
++    return cart
+\ No newline at end of file

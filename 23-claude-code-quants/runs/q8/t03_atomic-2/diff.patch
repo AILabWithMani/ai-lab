@@ -1,0 +1,167 @@
+diff --git a/tests/test_middlewares.py b/tests/test_middlewares.py
+index acef565..996ce5c 100644
+--- a/tests/test_middlewares.py
++++ b/tests/test_middlewares.py
+@@ -4,6 +4,7 @@ import pytest
+ 
+ from tinydb import TinyDB
+ from tinydb.middlewares import CachingMiddleware
++from tinydb.operations import increment
+ from tinydb.storages import MemoryStorage, JSONStorage
+ 
+ doc = {'none': [None, None], 'int': 42, 'float': 3.1415899999999999,
+@@ -12,6 +13,116 @@ doc = {'none': [None, None], 'int': 42, 'float': 3.1415899999999999,
+        'bool': [True, False, True, False]}
+ 
+ 
++@pytest.fixture(params=['memory', 'caching-memory', 'json', 'caching-json'])
++def atomic_db(request, tmp_path):
++    """
++    A TinyDB instance over one of: MemoryStorage, CachingMiddleware(Memory),
++    JSONStorage and CachingMiddleware(JSON).
++
++    The table contains three active users, but the last one is missing the
++    ``visits`` field, so ``increment('visits')`` raises a KeyError partway
++    through the update.
++    """
++
++    kind = request.param
++    if kind == 'memory':
++        db = TinyDB(storage=MemoryStorage)
++    elif kind == 'caching-memory':
++        db = TinyDB(storage=CachingMiddleware(MemoryStorage))
++    elif kind == 'json':
++        db = TinyDB(tmp_path / 'atomic.db', storage=JSONStorage)
++    else:
++        assert kind == 'caching-json'
++        db = TinyDB(tmp_path / 'atomic.db', storage=CachingMiddleware(JSONStorage))
++
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 1},
++        {'name': 'bob', 'active': True, 'visits': 5},
++        {'name': 'carol', 'active': False, 'visits': 2},
++        {'name': 'dave', 'active': True}  # Missing 'visits' on purpose
++    ])
++
++    db._before = db.all()
++    yield db
++    db.close()
++
++
++def test_failed_update_leaves_data_unchanged(atomic_db):
++    """
++    An update that raises mid-way (KeyError from ``increment`` on a document
++    missing the field) must leave *all* documents exactly as they were, both
++    through the API and in the underlying storage.
++
++    Storages like CachingMiddleware return their internal cache object from
++    ``read()`` without copying it; if the update mutated those shared
++    references in place, the failed update would corrupt the stored data even
++    though nothing was written back.
++    """
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('visits'), lambda doc: doc['active'] is True)
++
++    # The visible table contents are unchanged
++    assert atomic_db.all() == atomic_db._before
++
++    # And so is the raw storage state (cache included), verified through a
++    # fresh read of the storage layer itself
++    tables = atomic_db._storage.read()
++    stored = tables[atomic_db.default_table_name]
++    stored_docs = sorted((dict(d) for d in stored.values()),
++                         key=lambda d: d['name'])
++
++    expected = [
++        {'name': 'alice', 'active': True, 'visits': 1},
++        {'name': 'bob', 'active': True, 'visits': 5},
++        {'name': 'carol', 'active': False, 'visits': 2},
++        {'name': 'dave', 'active': True}
++    ]
++    assert stored_docs == expected
++
++
++def test_failed_update_then_fixed_update(atomic_db):
++    """
++    Reproduces the reported scenario: a bulk update crashes because one
++    document lacks the field; after adding the missing field and re-running,
++    every visit count must be incremented by exactly 1 (not 2).
++    """
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('visits'), lambda doc: doc['active'] is True)
++
++    # Repair the data: give the document missing 'visits' its initial value
++    atomic_db.update({'visits': 0}, cond=lambda doc: doc['name'] == 'dave')
++
++    # Re-run the bulk update; it succeeds now
++    atomic_db.update(increment('visits'), lambda doc: doc['active'] is True)
++
++    assert {doc['name']: doc['visits'] for doc in atomic_db.all()} == {
++        'alice': 2,
++        'bob': 6,
++        'carol': 2,  # Not active: untouched by the update
++        'dave': 1
++    }
++
++
++def test_failed_remove_leaves_data_unchanged(atomic_db):
++    """
++    Atomicity also holds for other table operations that go through
++    ``_update_table`` with a failing callback.
++    """
++
++    def exploding_updater(table):
++        # Mutate some documents, then fail partway through
++        for doc_id in list(table.keys())[:2]:
++            table[doc_id]['visited'] = True
++        raise RuntimeError('boom')
++
++    with pytest.raises(RuntimeError):
++        atomic_db.table(atomic_db.default_table_name)._update_table(exploding_updater)
++
++    assert atomic_db.all() == atomic_db._before
++
++
+ def test_caching(storage):
+     # Write contents
+     storage.write(doc)
+@@ -120,4 +231,4 @@ def test_caching_rejects_use_after_close(tmpdir):
+         db.all()
+ 
+     with TinyDB(path, storage=CachingMiddleware(JSONStorage)) as reopened:
+-        assert reopened.all() == [{'key': 'value'}]
++        assert reopened.all() == [{'key': 'value'}]
+\ No newline at end of file
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..8ae79ce 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -878,8 +879,17 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            #
++            # The documents themselves are deep-copied, so the updater works
++            # on isolated data: storages like CachingMiddleware may return
++            # their *internal* cache object from ``read()`` (without copying
++            # it), and the updater mutates documents in place. Without the
++            # copy, a failing update would leave partially-mutated data in
++            # the storage's cache even though nothing is written back. With
++            # the copy, an update that raises leaves the stored data exactly
++            # as it was, with every storage.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): copy.deepcopy(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 

@@ -1,0 +1,87 @@
+{
+ "steps": 88,
+ "calls": {
+  "Bash": 47,
+  "Read": 11,
+  "Edit": 30
+ },
+ "tool_errors": 18,
+ "errors_by_tool": {
+  "Edit": 3,
+  "Bash": 15
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             table[doc_id] = dict(document)\n\n        # See be"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 22, in <module>\nTypeError: unhashable type: 'list'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 27, in <module>\nAssertionError"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 27, in <module>\nAssertionError"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 10, in <module>\nValueError: dictionary update sequence element #0 has length 1; 2 is required"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: []\nTraceback (most recent call last):\n  File \"<stdin>\", line 28, in <module>\nAssertionError: []"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: []\nTraceback (most recent call last):\n  File \"<stdin>\", line 28, in <module>\nAssertionError: []"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: []\nTraceback (most recent call last):\n  File \"<stdin>\", line 28, in <module>\nAssertionError: []"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: []\nTraceback (most recent call last):\n  File \"<stdin>\", line 28, in <module>\nAssertionError: []"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: []\nTraceback (most recent call last):\n  File \"<stdin>\", line 28, in <module>\nAssertionError: []"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 22, in <module>\nAssertionError: [('cb1', 't', [2, 3]), ('cb2', 't', [2, 3])]"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nupsert->update events: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nTraceback (most recent call last):\n  File \"<stdin>\", line 39, in <module>\nAssertionError: [('cb1', '"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nupsert->update id: [1, 2, 3] events: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nTraceback (most recent call last):\n  File \"<stdin>\", line 39, in <module>\nAssertionErr"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nupsert->update result: [1, 2, 3] events: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nremove result: [1, 2, 3] events: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ncond-branch update result: [1, 2, 3]\nevents after cond update: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nupsert->update result: [1, 2, 3] events: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])]\nremove result: [1, 2, 3] events: [('cb1', 't', [1, 2, 3]), ('cb2', 't', [1, 2, 3])"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ntruncate: before = [4, 5]\ntruncate events: [('cb1', 't', [5]), ('cb2', 't', [5]), ('cb1', 't', [4, 5]), ('cb2', 't', [4, 5])]\nTraceback (most recent call last):\n  File \"<stdin>\", line 58, in <module>\nAssertionError: ([('cb1', 't', [5]), ('cb2', 't', [5]), ('cb1', 't', [4, 5]), ('cb2', 't"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>String to replace not found in file.\nString:     db.off('insert', hook)\n\n    db.insert({'foo': 'bar'})\n    assert hook.events == [('_default', [1])]\n\n\ndef test_hooks_unknown_event_raises(db: TinyDB):</tool_use_error>"
+  }
+ ]
+}

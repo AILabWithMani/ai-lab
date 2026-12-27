@@ -1,0 +1,41 @@
+{
+ "arm": "q2",
+ "task": "t01_hooks",
+ "trial": 3,
+ "passed": true,
+ "wall_s": 1644.7,
+ "timed_out": false,
+ "limit_s": 3600,
+ "model": "qwen4-35b-a3b",
+ "turns": 98,
+ "steps": 88,
+ "tool_errors": 18,
+ "errors_by_tool": {
+  "Edit": 3,
+  "Bash": 15
+ },
+ "cost_usd": 4.383546,
+ "usage": {
+  "input_tokens": 179832,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 2226641,
+  "output_tokens": 33277,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "",
+  "iterations": [],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "agent_says_done": true
+}

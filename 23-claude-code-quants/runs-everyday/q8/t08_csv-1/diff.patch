@@ -1,0 +1,28 @@
+diff --git a/tinyshop/files.py b/tinyshop/files.py
+new file mode 100644
+index 0000000..0351083
+--- /dev/null
++++ b/tinyshop/files.py
+@@ -0,0 +1,21 @@
++"""Loading a cart from a CSV file."""
++from .cart import Cart
++
++
++def load_cart(path):
++    """Read a CSV of `item,qty` lines into a Cart.
++
++    Blank lines and lines starting with '#' are skipped. A header line
++    `item,qty` may or may not be present. Spaces around values are allowed.
++    """
++    cart = Cart()
++    with open(path) as f:
++        for line in f:
++            line = line.strip()
++            if not line or line.startswith("#"):
++                continue
++            item, qty = (part.strip() for part in line.split(","))
++            if item == "item" and qty == "qty":
++                continue  # header line
++            cart.add(item, int(qty))
++    return cart
+\ No newline at end of file

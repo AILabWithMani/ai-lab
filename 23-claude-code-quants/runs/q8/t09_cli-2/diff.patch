@@ -1,0 +1,585 @@
+diff --git a/tests/test_main.py b/tests/test_main.py
+new file mode 100644
+index 0000000..15de327
+--- /dev/null
++++ b/tests/test_main.py
+@@ -0,0 +1,239 @@
++"""
++Tests for the ``python -m tinydb`` command-line interface.
++
++The CLI is tested by invoking :func:`tinydb.__main__.main` with a patched
++``sys.argv`` and capturing stdout/stderr, so no subprocesses are spawned.
++"""
++
++import json
++import sys
++from io import StringIO
++
++import pytest  # type: ignore
++
++
++@pytest.fixture
++def db_file(tmp_path):
++    """
++    Create a database file with known contents and return its path.
++
++    The ``users`` table intentionally has non-contiguous document IDs stored
++    out of order in the file, so ID ordering can be verified.
++    """
++
++    data = {
++        '_default': {
++            '1': {'name': 'Tom', 'age': 30, 'active': True},
++            '2': {'name': 'Alice', 'age': 25, 'active': False},
++            '10': {'name': 'Bob', 'age': 30, 'active': True},
++        },
++        'users': {
++            '5': {'name': 'Tom', 'address': {'city': 'Paris'}, 'tags': ['a', 'b']},
++            '3': {'name': 'Eve', 'address': {'city': 'London'}},
++        },
++    }
++
++    path = tmp_path / 'db.json'
++    path.write_text(json.dumps(data))
++    return path
++
++
++def run_cli(monkeypatch, *args):
++    """
++    Run the CLI with the given arguments, returning (exit_code, stdout, stderr).
++    """
++
++    from tinydb.__main__ import main
++
++    monkeypatch.setattr(sys, 'argv', ['tinydb', *[str(a) for a in args]])
++
++    stdout, stderr = StringIO(), StringIO()
++    old_stdout, old_stderr = sys.stdout, sys.stderr
++    sys.stdout, sys.stderr = stdout, stderr
++    try:
++        exit_code = main()
++    finally:
++        sys.stdout, sys.stderr = old_stdout, old_stderr
++
++    return exit_code, stdout.getvalue(), stderr.getvalue()
++
++
++def test_tables_sorted(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'tables')
++    assert exit_code == 0
++    assert out.splitlines() == ['_default', 'users']
++    assert err == ''
++
++
++def test_count(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'count', '_default')
++    assert exit_code == 0
++    assert out.strip() == '3'
++
++
++def test_count_missing_table_is_empty(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'count', 'nope')
++    assert exit_code == 0
++    assert out.strip() == '0'
++
++
++def test_dump_includes_id_and_sorts_by_id(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'dump', 'users')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    # Documents come out in numeric ID order, even though the file stores
++    # them as "5" before "3"
++    assert [doc['_id'] for doc in documents] == [3, 5]
++    # _id is a number, not a string
++    assert all(isinstance(doc['_id'], int) for doc in documents)
++    # Original fields are preserved
++    assert documents[0]['name'] == 'Eve'
++
++
++def test_dump_missing_table_is_empty_array(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'dump', 'nope')
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_find_with_number_value(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'age=30')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [1, 10]
++
++
++def test_find_with_bool_value(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'active=true')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [1, 10]
++
++
++def test_find_with_string_value(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'name=Tom')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [1]
++
++
++def test_find_with_list_value(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', 'users', 'tags=["a", "b"]')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [5]
++
++
++def test_find_with_dotted_path(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', 'users', 'address.city=Paris')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [5]
++
++
++def test_find_with_multiple_conditions_uses_and(monkeypatch, db_file):
++    # Both conditions must hold: age=30 AND active=true
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'age=30', 'active=true')
++    assert exit_code == 0
++
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [1, 10]
++
++    # A condition that no document satisfies yields an empty array
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'age=30', 'name=Alice')
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_find_does_not_match_bool_as_int(monkeypatch, db_file):
++    # ``active=1`` must not match documents with ``"active": true``, even
++    # though Python considers ``True == 1``
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'active=1')
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_find_missing_table_is_empty_array(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', 'nope', 'x=1')
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_missing_file_exits_2(monkeypatch, tmp_path):
++    exit_code, out, err = run_cli(monkeypatch, tmp_path / 'nonexistent.json', 'tables')
++    assert exit_code == 2
++    assert out == ''
++    assert 'not found' in err.lower()
++
++
++def test_unknown_command_exits_2(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'bogus')
++    assert exit_code == 2
++    assert out == ''
++    assert 'unknown command' in err.lower()
++
++
++def test_no_arguments_exits_2(monkeypatch):
++    exit_code, out, err = run_cli(monkeypatch)
++    assert exit_code == 2
++    assert out == ''
++    assert 'usage' in err.lower()
++
++
++def test_wrong_argument_count_exits_2(monkeypatch, db_file):
++    # count requires exactly one argument
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'count')
++    assert exit_code == 2
++
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'count', 'a', 'b')
++    assert exit_code == 2
++
++
++def test_find_condition_without_equals_exits_2(monkeypatch, db_file):
++    exit_code, out, err = run_cli(monkeypatch, db_file, 'find', '_default', 'noequals')
++    assert exit_code == 2
++    assert out == ''
++
++
++def test_empty_file_treated_as_empty_database(monkeypatch, tmp_path):
++    path = tmp_path / 'empty.json'
++    path.write_text('')
++
++    exit_code, out, err = run_cli(monkeypatch, path, 'tables')
++    assert exit_code == 0
++    assert out == ''
++
++    exit_code, out, err = run_cli(monkeypatch, path, 'count', 'anything')
++    assert exit_code == 0
++    assert out.strip() == '0'
++
++    exit_code, out, err = run_cli(monkeypatch, path, 'dump', 'anything')
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_file_is_never_modified(monkeypatch, db_file):
++    original_content = db_file.read_bytes()
++    original_mtime = db_file.stat().st_mtime
++
++    run_cli(monkeypatch, db_file, 'tables')
++    run_cli(monkeypatch, db_file, 'count', '_default')
++    run_cli(monkeypatch, db_file, 'dump', 'users')
++    run_cli(monkeypatch, db_file, 'find', '_default', 'age=30')
++
++    assert db_file.read_bytes() == original_content
++    assert db_file.stat().st_mtime == original_mtime
++
++
++def test_missing_file_is_not_created(monkeypatch, tmp_path):
++    path = tmp_path / 'does-not-exist.json'
++
++    exit_code, out, err = run_cli(monkeypatch, path, 'tables')
++    assert exit_code == 2
++    assert not path.exists()
+\ No newline at end of file
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..f456bd0
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,332 @@
++"""
++Command-line interface for inspecting TinyDB database files.
++
++Run as::
++
++    python -m tinydb FILE COMMAND ...
++
++Supported commands:
++
++- ``tables``: print all table names, one per line, sorted
++- ``count TABLE``: print the number of documents in a table
++- ``dump TABLE``: print all documents in a table as a JSON array
++- ``find TABLE FIELD=VALUE [FIELD=VALUE ...]``: print documents matching
++  all given field conditions as a JSON array
++
++The tool only reads the database file; it never creates or modifies it.
++"""
++
++import json
++import sys
++from typing import Any, Optional
++
++
++def parse_value(value_str: str) -> Any:
++    """
++    Parse a value string as JSON if valid, otherwise return as plain string.
++
++    :param value_str: The string to parse
++    :returns: The parsed value (number, bool, list, dict, or string)
++    """
++
++    try:
++        return json.loads(value_str)
++    except (json.JSONDecodeError, ValueError):
++        # Not valid JSON, return as plain string
++        return value_str
++
++
++def get_field_value(doc: dict[str, Any], path: str) -> Optional[Any]:
++    """
++    Get a field value from a document using dotted path notation.
++
++    :param doc: The document to extract the field from
++    :param path: The dotted path (e.g., 'address.city')
++    :returns: The field value, or None if the path doesn't exist
++    """
++
++    parts = path.split('.')
++    current = doc
++
++    for part in parts:
++        if isinstance(current, dict) and part in current:
++            current = current[part]
++        else:
++            # Path doesn't exist in this document
++            return None
++
++    return current
++
++
++def matches_conditions(
++    doc: dict[str, Any],
++    conditions: list[tuple[str, Any]]
++) -> bool:
++    """
++    Check if a document matches all given field conditions.
++
++    :param doc: The document to check
++    :param conditions: List of (field_path, expected_value) tuples
++    :returns: True if the document matches all conditions
++    """
++
++    for path, expected in conditions:
++        actual = get_field_value(doc, path)
++        # Compare strictly: ``True == 1`` and ``False == 0`` in Python, so a
++        # plain ``!=`` would let ``active=1`` match ``"active": true``. Only
++        # compare values of the same JSON type as equal.
++        if not _values_equal(actual, expected):
++            return False
++
++    return True
++
++
++def _values_equal(actual: Any, expected: Any) -> bool:
++    """
++    Compare two values for equality, treating bools and numbers distinctly.
++
++    In Python ``True == 1`` is true, but in JSON semantics a boolean field
++    should not match a numeric condition (and vice versa). This helper makes
++    the comparison type-aware.
++
++    :param actual: The value from the document
++    :param expected: The value parsed from the command-line argument
++    :returns: True if the values are equal under JSON semantics
++    """
++
++    # bool is a subclass of int in Python, so check it first
++    if isinstance(actual, bool) != isinstance(expected, bool):
++        return False
++
++    if isinstance(actual, (int, float)) and isinstance(expected, (int, float)):
++        # Numeric comparison; ints and floats compare naturally
++        return actual == expected
++
++    if isinstance(actual, list) or isinstance(expected, list):
++        if not (isinstance(actual, list) and isinstance(expected, list)):
++            return False
++        if len(actual) != len(expected):
++            return False
++        return all(_values_equal(a, e) for a, e in zip(actual, expected))
++
++    if isinstance(actual, dict) or isinstance(expected, dict):
++        if not (isinstance(actual, dict) and isinstance(expected, dict)):
++            return False
++        if actual.keys() != expected.keys():
++            return False
++        return all(_values_equal(actual[k], expected[k]) for k in actual)
++
++    # Strings, None, and any other types: plain equality
++    return actual == expected
++
++
++def format_document(doc: dict[str, Any], doc_id: int) -> dict[str, Any]:
++    """
++    Format a document for output by adding the _id field.
++
++    :param doc: The document to format
++    :param doc_id: The document's ID
++    :returns: A new dict with the document fields plus '_id'
++    """
++
++    result = dict(doc)
++    result['_id'] = doc_id
++    return result
++
++
++def cmd_tables(data: dict[str, Any]) -> int:
++    """
++    Print all table names, one per line, sorted.
++
++    :param data: The database data (dict of tables)
++    :returns: Exit code (0 for success)
++    """
++
++    tables = sorted(data.keys())
++    for table_name in tables:
++        print(table_name)
++
++    return 0
++
++
++def cmd_count(data: dict[str, Any], table_name: str) -> int:
++    """
++    Print the number of documents in a table.
++
++    :param data: The database data (dict of tables)
++    :param table_name: The name of the table to count
++    :returns: Exit code (0 for success)
++    """
++
++    table = data.get(table_name, {})
++    print(len(table))
++    return 0
++
++
++def cmd_dump(data: dict[str, Any], table_name: str) -> int:
++    """
++    Print all documents in a table as a JSON array.
++
++    Documents are printed in ID order (sorted numerically).
++
++    :param data: The database data (dict of tables)
++    :param table_name: The name of the table to dump
++    :returns: Exit code (0 for success)
++    """
++
++    table = data.get(table_name, {})
++
++    # Sort by document ID (convert string keys to int for proper ordering)
++    doc_ids = sorted(int(doc_id) for doc_id in table.keys())
++
++    documents = []
++    for doc_id in doc_ids:
++        doc = table[str(doc_id)]
++        documents.append(format_document(doc, doc_id))
++
++    print(json.dumps(documents, indent=2))
++    return 0
++
++
++def cmd_find(
++    data: dict[str, Any],
++    table_name: str,
++    conditions: list[tuple[str, Any]]
++) -> int:
++    """
++    Print documents matching all given field conditions as a JSON array.
++
++    Documents are printed in ID order (sorted numerically).
++
++    :param data: The database data (dict of tables)
++    :param table_name: The name of the table to search
++    :param conditions: List of (field_path, expected_value) tuples
++    :returns: Exit code (0 for success)
++    """
++
++    table = data.get(table_name, {})
++
++    # Sort by document ID (convert string keys to int for proper ordering)
++    doc_ids = sorted(int(doc_id) for doc_id in table.keys())
++
++    documents = []
++    for doc_id in doc_ids:
++        doc = table[str(doc_id)]
++        if matches_conditions(doc, conditions):
++            documents.append(format_document(doc, doc_id))
++
++    print(json.dumps(documents, indent=2))
++    return 0
++
++
++def main() -> int:
++    """
++    Main entry point for the CLI.
++
++    :returns: Exit code (0 for success, 2 for errors)
++    """
++
++    args = sys.argv[1:]
++
++    # Check if we have at least FILE and COMMAND
++    if len(args) < 2:
++        print(
++            'Usage: python -m tinydb FILE COMMAND ...\n'
++            '\n'
++            'Commands:\n'
++            '  tables                              List all table names\n'
++            '  count TABLE                         Count documents in a table\n'
++            '  dump TABLE                          Dump all documents as JSON\n'
++            '  find TABLE FIELD=VALUE [FIELD=VALUE ...]  Find matching documents',
++            file=sys.stderr
++        )
++        return 2
++
++    file_path = args[0]
++    command = args[1]
++    command_args = args[2:]
++
++    # Read the database file. This is strictly read-only: the file is opened
++    # with 'r' and never written to, so the tool can't create or modify it.
++    try:
++        with open(file_path, 'r', encoding='utf-8') as f:
++            content = f.read()
++    except FileNotFoundError:
++        print(f'Error: File not found: {file_path}', file=sys.stderr)
++        return 2
++    except OSError as e:
++        print(f'Error: Could not read database file: {e}', file=sys.stderr)
++        return 2
++
++    # An empty file means an empty database (matches JSONStorage.read()
++    # returning ``None`` for empty files)
++    if not content.strip():
++        data: dict[str, Any] = {}
++    else:
++        try:
++            data = json.loads(content)
++        except json.JSONDecodeError as e:
++            print(f'Error: Invalid JSON in database file: {e}', file=sys.stderr)
++            return 2
++
++        # Ensure data is a dict (should be, but validate)
++        if not isinstance(data, dict):
++            print('Error: Database file does not contain a valid TinyDB structure',
++                  file=sys.stderr)
++            return 2
++
++    # Dispatch to the appropriate command handler
++    if command == 'tables':
++        if len(command_args) != 0:
++            print('Error: tables command takes no arguments', file=sys.stderr)
++            return 2
++        return cmd_tables(data)
++
++    elif command == 'count':
++        if len(command_args) != 1:
++            print('Error: count command requires exactly one TABLE argument',
++                  file=sys.stderr)
++            return 2
++        return cmd_count(data, command_args[0])
++
++    elif command == 'dump':
++        if len(command_args) != 1:
++            print('Error: dump command requires exactly one TABLE argument',
++                  file=sys.stderr)
++            return 2
++        return cmd_dump(data, command_args[0])
++
++    elif command == 'find':
++        if len(command_args) < 1:
++            print('Error: find command requires at least a TABLE argument',
++                  file=sys.stderr)
++            return 2
++
++        table_name = command_args[0]
++        field_args = command_args[1:]
++
++        # Parse FIELD=VALUE pairs
++        conditions: list[tuple[str, Any]] = []
++        for arg in field_args:
++            if '=' not in arg:
++                print(
++                    f'Error: Invalid field condition: {arg}\n'
++                    f'Expected format: FIELD=VALUE',
++                    file=sys.stderr
++                )
++                return 2
++
++            # Split on first '=' only (value may contain '=')
++            field, value_str = arg.split('=', 1)
++            value = parse_value(value_str)
++            conditions.append((field, value))
++
++        return cmd_find(data, table_name, conditions)
++
++    else:
++        print(f'Error: Unknown command: {command}', file=sys.stderr)
++        return 2
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

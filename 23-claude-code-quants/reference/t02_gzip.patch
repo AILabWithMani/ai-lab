@@ -1,0 +1,99 @@
+diff --git a/tinydb/__init__.py b/tinydb/__init__.py
+index 4a8941d..5bf5bab 100644
+--- a/tinydb/__init__.py
++++ b/tinydb/__init__.py
+@@ -26,8 +26,8 @@ Usage example:
+ """
+ 
+ from .queries import Query, where
+-from .storages import Storage, JSONStorage
++from .storages import Storage, JSONStorage, GzipJSONStorage
+ from .database import TinyDB
+ from .version import __version__
+ 
+-__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'Query', 'where')
++__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'GzipJSONStorage', 'Query', 'where')
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..3326bb2 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -4,7 +4,7 @@ This module contains the main component of TinyDB: the database.
+ 
+ from collections.abc import Iterator
+ 
+-from . import JSONStorage
++from . import JSONStorage, GzipJSONStorage
+ from .storages import Storage
+ from .table import Table, Document
+ from .utils import with_typehint
+@@ -89,7 +89,10 @@ class TinyDB(TableBase):
+         Create a new instance of TinyDB.
+         """
+ 
+-        storage = kwargs.pop('storage', self.default_storage_class)
++        default = self.default_storage_class
++        if args and str(args[0]).endswith('.gz'):
++            default = GzipJSONStorage
++        storage = kwargs.pop('storage', default)
+ 
+         # Prepare the storage
+         self._storage: Storage = storage(*args, **kwargs)
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..551980b 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -3,6 +3,7 @@ Contains the :class:`base class <tinydb.storages.Storage>` for storages and
+ implementations.
+ """
+ 
++import gzip
+ import io
+ import json
+ import os
+@@ -10,7 +11,7 @@ import warnings
+ from abc import ABC, abstractmethod
+ from typing import Any, Optional
+ 
+-__all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
++__all__ = ('Storage', 'JSONStorage', 'GzipJSONStorage', 'MemoryStorage')
+ 
+ 
+ def touch(path: str, create_dirs: bool):
+@@ -161,6 +162,37 @@ class JSONStorage(Storage):
+         self._handle.truncate()
+ 
+ 
++class GzipJSONStorage(Storage):
++    """
++    Store the data as gzip-compressed JSON in a file.
++    """
++
++    def __init__(self, path: str, create_dirs=False, encoding='utf-8',
++                 access_mode='r+', **kwargs):
++        super().__init__()
++        self._path = os.fspath(path)
++        self._mode = access_mode
++        self._encoding = encoding or 'utf-8'
++        self.kwargs = kwargs
++        if any(c in access_mode for c in ('+', 'w', 'a')):
++            touch(self._path, create_dirs=create_dirs)
++
++    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++        if not os.path.exists(self._path) or not os.path.getsize(self._path):
++            return None
++        with gzip.open(self._path, 'rt', encoding=self._encoding) as f:
++            return json.load(f)
++
++    def write(self, data: dict[str, dict[str, Any]]):
++        if not any(c in self._mode for c in ('+', 'w', 'a')):
++            raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
++        serialized = json.dumps(data, **self.kwargs)
++        tmp = self._path + '.tmp'
++        with gzip.open(tmp, 'wt', encoding=self._encoding) as f:
++            f.write(serialized)
++        os.replace(tmp, self._path)
++
++
+ class MemoryStorage(Storage):
+     """
+     Store the data as JSON in memory.

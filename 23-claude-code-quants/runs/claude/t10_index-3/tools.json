@@ -1,0 +1,18 @@
+{
+ "steps": 19,
+ "calls": {
+  "Bash": 17,
+  "Read": 1,
+  "Write": 1
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/idxcheck/fuzz.py\", line 62, in <module>\n    run(lambda: TinyDB(storage=MemoryStorage))\n  File \"/tmp/idxcheck/fuzz.py\", line 58, in run\n    check(t, True)\n  File \"/tmp/idxcheck/fuzz.py\", line 33, in check\n    assert res == exp and [d.doc_id "
+  }
+ ]
+}

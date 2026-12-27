@@ -1,0 +1,54 @@
+diff --git a/tinyshop/cli.py b/tinyshop/cli.py
+index ef545d3..18bbcee 100644
+--- a/tinyshop/cli.py
++++ b/tinyshop/cli.py
+@@ -2,6 +2,7 @@
+ import argparse
+ 
+ from .cart import Cart
++from .prices import CURRENCIES, convert, format_money
+ 
+ 
+ def parse_items(pairs):
+@@ -17,10 +18,12 @@ def main(argv=None):
+     sub = p.add_subparsers(dest="cmd", required=True)
+     t = sub.add_parser("total", help="print the cart total")
+     t.add_argument("items", nargs="+", help="item=qty")
++    t.add_argument("--currency", default="USD", choices=sorted(CURRENCIES),
++                   help="output currency (default: USD)")
+     args = p.parse_args(argv)
+     cart = parse_items(args.items)
+     if args.cmd == "total":
+-        print(f"${cart.total():.2f}")
++        print(format_money(convert(cart.total(), args.currency), args.currency))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tinyshop/prices.py b/tinyshop/prices.py
+index 62b1f4e..6fe1ea0 100644
+--- a/tinyshop/prices.py
++++ b/tinyshop/prices.py
+@@ -6,6 +6,8 @@ CODES = {"SAVE10": 0.10, "HALF": 0.50, "WELCOME5": 0.05}
+ 
+ TAX_RATE = 0.08
+ 
++CURRENCIES = {"USD": (1.00, "$"), "EUR": (0.92, "€"), "GBP": (0.79, "£")}
++
+ 
+ def price_of(item):
+     return PRICES[item]
+@@ -17,3 +19,14 @@ def calc_tax(amount):
+ 
+ def discount(amount, rate):
+     return int(amount * (1 - rate) * 100) / 100
++
++
++def convert(amount, currency):
++    """Convert an amount to another currency, rounded to cents."""
++    rate, _ = CURRENCIES[currency]
++    return round(amount * rate, 2)
++
++
++def format_money(amount, currency):
++    _, symbol = CURRENCIES[currency]
++    return f"{symbol}{amount:.2f}"

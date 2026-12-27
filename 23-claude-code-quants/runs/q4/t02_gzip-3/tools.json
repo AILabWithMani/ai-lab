@@ -1,0 +1,31 @@
+{
+ "steps": 36,
+ "calls": {
+  "Bash": 16,
+  "Read": 6,
+  "Edit": 13,
+  "Write": 1
+ },
+ "tool_errors": 4,
+ "errors_by_tool": {
+  "Bash": 4
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n  File \"/tmp/ailab23-q4-t02_gzip-3-5f4xp_k2/checks/check_gzip.py\", line 129\n    assert db2 := TinyDB(p8).get(where('msg') == '\u3053\u3093\u306b\u3061\u306f\u4e16\u754c')\n               ^^\nSyntaxError: invalid syntax"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/ailab23-q4-t02_gzip-3-5f4xp_k2/checks/check_gzip.py\", line 21, in <module>\n    db.insert({'b': 1})\n  File \"/tmp/ailab23-q4-t02_gzip-3-5f4xp_k2/repo/tinydb/table.py\", line 176, in insert\n    self._update_table(updater)\n  File \"/tmp/ailab23-q"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/ailab23-q4-t02_gzip-3-5f4xp_k2/checks/check_gzip.py\", line 21, in <module>\n    db.insert({'b': 1})\n  File \"/tmp/ailab23-q4-t02_gzip-3-5f4xp_k2/repo/tinydb/table.py\", line 176, in insert\n    self._update_table(updater)\n  File \"/tmp/ailab23-q"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/ailab23-q4-t02_gzip-3-5f4xp_k2/checks/check_gzip.py\", line 122, in <module>\n    raise AssertionError('expected FileNotFoundError')\nAssertionError: expected FileNotFoundError"
+  }
+ ]
+}

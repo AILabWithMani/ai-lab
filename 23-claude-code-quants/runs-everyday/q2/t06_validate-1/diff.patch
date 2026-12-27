@@ -1,0 +1,22 @@
+diff --git a/tinyshop/cart.py b/tinyshop/cart.py
+index e73543a..7db964f 100644
+--- a/tinyshop/cart.py
++++ b/tinyshop/cart.py
+@@ -1,5 +1,5 @@
+ """A shopping cart."""
+-from .prices import price_of, calc_tax
++from .prices import PRICES, price_of, calc_tax
+ 
+ 
+ class Cart:
+@@ -7,6 +7,10 @@ class Cart:
+         self.items = {}
+ 
+     def add(self, item, qty=1):
++        if type(qty) is not int or qty <= 0:
++            raise ValueError(f"qty must be a positive integer, got {qty!r}")
++        if item not in PRICES:
++            raise KeyError(item)
+         self.items[item] = self.items.get(item, 0) + qty
+ 
+     def remove(self, item):

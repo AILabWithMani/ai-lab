@@ -1,0 +1,429 @@
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+new file mode 100644
+index 0000000..1fe8f26
+--- /dev/null
++++ b/tests/test_cli.py
+@@ -0,0 +1,193 @@
++import json
++from pathlib import Path
++
++import pytest
++
++from tinydb import TinyDB, JSONStorage
++from tinydb.__main__ import main
++
++
++@pytest.fixture
++def db_path(tmp_path: Path):
++    path = tmp_path / 'test.db'
++    db = TinyDB(path, storage=JSONStorage)
++    users = db.table('users')
++    users.insert({'name': 'Tom', 'age': 30, 'active': True,
++                  'address': {'city': 'Paris'}})
++    users.insert({'name': 'Jerry', 'age': 25, 'active': False,
++                  'address': {'city': 'Berlin'}})
++    users.insert({'name': 'Tom', 'age': 31, 'active': True})
++    db.close()
++
++    return path
++
++
++def run(capsys, *args):
++    exit_code = main(list(args))
++    captured = capsys.readouterr()
++
++    return exit_code, captured.out, captured.err
++
++
++def test_tables(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'tables')
++
++    assert exit_code == 0
++    assert out.splitlines() == ['users']
++
++
++def test_count(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'count', 'users')
++
++    assert exit_code == 0
++    assert out.strip() == '3'
++
++
++def test_count_missing_table(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'count', 'nope')
++
++    assert exit_code == 0
++    assert out.strip() == '0'
++
++
++def test_dump_order_and_id(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'dump', 'users')
++
++    assert exit_code == 0
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [1, 2, 3]
++    # IDs must be numbers, not strings
++    assert all(isinstance(doc['_id'], int) for doc in documents)
++    assert documents[0]['name'] == 'Tom'
++    assert documents[1]['address']['city'] == 'Berlin'
++
++
++def test_dump_missing_table(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'dump', 'nope')
++
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_find_string_value(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'find', 'users', 'name=Tom')
++
++    assert exit_code == 0
++    documents = json.loads(out)
++    assert [doc['_id'] for doc in documents] == [1, 3]
++
++
++def test_find_json_value_types(db_path: Path, capsys):
++    # Number
++    exit_code, out, _ = run(capsys, str(db_path), 'find', 'users', 'age=30')
++    assert exit_code == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1]
++
++    # Bool
++    exit_code, out, _ = run(capsys, str(db_path), 'find', 'users', 'active=true')
++    assert exit_code == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1, 3]
++
++
++def test_find_dotted_path(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'find', 'users',
++                            'address.city=Berlin')
++
++    assert exit_code == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [2]
++
++
++def test_find_multiple_conditions(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'find', 'users',
++                            'name=Tom', 'active=true')
++
++    assert exit_code == 0
++    assert [doc['_id'] for doc in json.loads(out)] == [1, 3]
++
++
++def test_find_missing_nested_path(db_path: Path, capsys):
++    exit_code, out, _ = run(capsys, str(db_path), 'find', 'users',
++                            'address.zip=12345')
++
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_missing_file(tmp_path: Path, capsys):
++    exit_code, _, err = run(capsys, str(tmp_path / 'nope.json'), 'tables')
++
++    assert exit_code == 2
++    assert 'not found' in err
++
++
++def test_unknown_command(db_path: Path, capsys):
++    exit_code, out, err = run(capsys, str(db_path), 'frobnicate')
++
++    assert exit_code == 2
++    assert out == ''
++    assert 'unknown command' in err
++
++
++def test_wrong_arguments(db_path: Path, capsys):
++    # No arguments at all
++    exit_code, _, err = run(capsys)
++    assert exit_code == 2
++    assert err != ''
++
++    # File but no command
++    exit_code, _, err = run(capsys, str(db_path))
++    assert exit_code == 2
++    assert err != ''
++
++    # Wrong arity
++    for args in (('count',), ('dump', 'users', 'extra'), ('find', 'users')):
++        exit_code, _, err = run(capsys, str(db_path), *args)
++        assert exit_code == 2
++        assert err != ''
++
++
++def test_empty_file(tmp_path: Path, capsys):
++    path = tmp_path / 'empty.json'
++    path.write_text('')
++
++    exit_code, out, _ = run(capsys, str(path), 'tables')
++    assert exit_code == 0
++    assert out == ''
++
++    exit_code, out, _ = run(capsys, str(path), 'count', 'anything')
++    assert exit_code == 0
++    assert out.strip() == '0'
++
++    exit_code, out, _ = run(capsys, str(path), 'dump', 'anything')
++    assert exit_code == 0
++    assert json.loads(out) == []
++
++
++def test_invalid_json(tmp_path: Path, capsys):
++    path = tmp_path / 'bad.json'
++    path.write_text('{not json')
++
++    exit_code, out, err = run(capsys, str(path), 'tables')
++
++    assert exit_code == 2
++    assert out == ''
++    assert err != ''
++
++
++def test_does_not_modify_file(db_path: Path):
++    before = db_path.read_bytes()
++
++    for args in (('tables',), ('count', 'users'), ('dump', 'users'),
++                 ('find', 'users', 'name=Tom')):
++        main([str(db_path), *args])
++
++    assert db_path.read_bytes() == before
++
++
++def test_does_not_create_file(tmp_path: Path, capsys):
++    path = tmp_path / 'missing.json'
++
++    exit_code, _, err = run(capsys, str(path), 'tables')
++
++    assert exit_code == 2
++    assert not path.exists()
+\ No newline at end of file
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..1112dbb
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,222 @@
++"""
++Command-line interface for inspecting a TinyDB database file.
++
++Run as::
++
++    python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables                              Print all table names, one per line, sorted.
++    count TABLE                         Print the number of documents in TABLE.
++    dump TABLE                          Print TABLE's documents as a JSON array.
++    find TABLE FIELD=VALUE [...]        Like dump, but only for matching documents.
++
++The tool is strictly read-only: it never creates or modifies the file.
++A missing file, an unknown command or wrong arguments print a message to
++stderr and exit with status 2.
++"""
++
++import json
++import sys
++
++USAGE = """usage: python -m tinydb FILE COMMAND ...
++
++commands:
++  tables                              print table names, one per line, sorted
++  count TABLE                         print the number of documents in TABLE
++  dump TABLE                          print TABLE's documents as a JSON array
++  find TABLE FIELD=VALUE [FIELD=VALUE ...]
++                                      like dump, but only matching documents
++"""
++
++
++def parse_value(raw):
++    """
++    Parse a ``find`` VALUE: use its JSON interpretation when valid
++    (``30`` -> number, ``true`` -> bool, ``'["a"]'`` -> list), otherwise
++    treat it as a plain string.
++    """
++    try:
++        return json.loads(raw)
++    except ValueError:
++        return raw
++
++
++def resolve_path(document, path):
++    """
++    Resolve a dotted field path into nested mappings.
++
++    :returns: the value at the path, or ``None`` when any step is missing
++              or does not lead into a mapping.
++    """
++    current = document
++    for part in path.split('.'):
++        if isinstance(current, dict) and part in current:
++            current = current[part]
++        else:
++            return None
++
++    return current
++
++
++def read_data(path):
++    """
++    Read the database file. Returns an empty dict when the file is empty
++    (an empty file is a valid, empty database). Raises an exception on any
++    read error, including a missing file or invalid JSON.
++    """
++    with open(path, 'r', encoding='utf-8') as handle:
++        content = handle.read()
++
++    if not content.strip():
++        return {}
++
++    data = json.loads(content)
++    if not isinstance(data, dict):
++        raise ValueError('not a TinyDB database file')
++
++    return data
++
++
++def get_table(data, name):
++    """
++    Return the raw table mapping for ``name``, or an empty dict when the
++    table doesn't exist.
++    """
++    table = data.get(name)
++    if table is None:
++        return {}
++
++    if not isinstance(table, dict):
++        raise ValueError(f'table {name!r} does not contain documents')
++
++    return table
++
++
++def sorted_documents(table):
++    """
++    Yield ``(doc_id, document)`` pairs ordered by numeric document ID.
++    """
++    entries = []
++    for doc_id, document in table.items():
++        try:
++            numeric_id = int(doc_id)
++        except (TypeError, ValueError):
++            raise ValueError(f'invalid document ID {doc_id!r} in table')
++
++        entries.append((numeric_id, doc_id, document))
++
++    entries.sort(key=lambda entry: entry[0])
++    return [(numeric_id, document) for numeric_id, _, document in entries]
++
++
++def print_documents(documents):
++    """
++    Print documents as a JSON array; each element is the document's fields
++    plus ``"_id"`` holding its document ID as a number.
++    """
++    result = []
++    for doc_id, document in documents:
++        if not isinstance(document, dict):
++            raise ValueError(f'document {doc_id} is not an object')
++
++        output = dict(document)
++        output['_id'] = doc_id
++        result.append(output)
++
++    print(json.dumps(result))
++
++
++def cmd_tables(data, args):
++    if args:
++        raise ValueError('tables expects no arguments')
++
++    for name in sorted(data):
++        print(name)
++
++
++def cmd_count(data, args):
++    if len(args) != 1:
++        raise ValueError('count expects exactly one table name')
++
++    print(len(get_table(data, args[0])))
++
++
++def cmd_dump(data, args):
++    if len(args) != 1:
++        raise ValueError('dump expects exactly one table name')
++
++    print_documents(sorted_documents(get_table(data, args[0])))
++
++
++def cmd_find(data, args):
++    if len(args) < 2:
++        raise ValueError(
++            'find expects a table name and at least one FIELD=VALUE condition'
++        )
++
++    table_name, conditions = args[0], args[1:]
++
++    parsed = []
++    for condition in conditions:
++        field, separator, value = condition.partition('=')
++        if not separator or not field:
++            raise ValueError(
++                f'invalid condition {condition!r}, expected FIELD=VALUE'
++            )
++        parsed.append((field, parse_value(value)))
++
++    matches = []
++    for doc_id, document in sorted_documents(get_table(data, table_name)):
++        if all(resolve_path(document, field) == value
++               for field, value in parsed):
++            matches.append((doc_id, document))
++
++    print_documents(matches)
++
++
++COMMANDS = {
++    'tables': cmd_tables,
++    'count': cmd_count,
++    'dump': cmd_dump,
++    'find': cmd_find,
++}
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else list(argv)
++
++    if len(argv) < 2:
++        print(USAGE, file=sys.stderr)
++        return 2
++
++    path, command, args = argv[0], argv[1], argv[2:]
++
++    if command not in COMMANDS:
++        print(f'error: unknown command {command!r}', file=sys.stderr)
++        print(USAGE, file=sys.stderr)
++        return 2
++
++    try:
++        data = read_data(path)
++    except FileNotFoundError:
++        print(f'error: file not found: {path}', file=sys.stderr)
++        return 2
++    except OSError as error:
++        print(f'error: cannot read {path}: {error}', file=sys.stderr)
++        return 2
++    except ValueError as error:
++        print(f'error: invalid database file {path}: {error}', file=sys.stderr)
++        return 2
++
++    try:
++        COMMANDS[command](data, args)
++    except ValueError as error:
++        print(f'error: {error}', file=sys.stderr)
++        return 2
++
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

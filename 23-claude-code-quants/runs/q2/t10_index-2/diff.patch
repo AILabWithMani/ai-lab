@@ -1,0 +1,288 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..29354b8 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import bisect
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -13,13 +14,32 @@ from typing import (
+     overload
+ )
+ 
+-from .queries import QueryLike
++from .queries import QueryInstance, QueryLike
+ from .storages import Storage
+ from .utils import LRUCache
+ 
+ __all__ = ('Document', 'Table')
+ 
+ 
++def _resolve_index_path(doc: Mapping, path: tuple[str, ...]) -> Any:
++    """
++    Resolve a (nested) field path inside a document.
++
++    Mirrors how query paths are evaluated in :mod:`tinydb.queries`: each part
++    of the path is looked up as a key of the current value. If any lookup
++    fails, ``None`` is returned to signal that the document doesn't have this
++    field at all.
++    """
++
++    value: Any = doc
++    for part in path:
++        try:
++            value = value[part]
++        except (KeyError, IndexError, TypeError):
++            return None
++    return value
++
++
+ class Document(dict):
+     """
+     A document stored in the database.
+@@ -109,6 +129,14 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Indexes, mapping a field path (a tuple of strings) to a mapping of
++        # field value -> sorted list of document IDs having that value.
++        # ``None`` means the index exists but its data is not up to date yet
++        # and will be rebuilt lazily on the next indexed query (this happens
++        # e.g. after reopening a database file or truncating the table).
++        self._indexes: dict[tuple[str, ...], Optional[dict[Any, list[int]]]] = {}
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -762,6 +790,226 @@ class Table:
+ 
+         self._query_cache.clear()
+ 
++    # -- Indexes ------------------------------------------------------------------
++
++    def create_index(self, field: Union[str, Iterable[str]]) -> None:
++        """
++        Create an index on one or more fields.
++
++        The index speeds up queries that check a field for equality (alone or
++        combined with other conditions using ``&``): instead of scanning all
++        documents, the matching document IDs are looked up directly in the
++        index.
++
++        :param field: the name of the field to index, or an iterable of names
++                      describing a nested path, e.g. ``('address', 'city')``
++        """
++
++        path = self._normalize_index_field(field)
++        data: dict[Any, list[int]] = {}
++        for doc_id, doc in self._read_table().items():
++            value = _resolve_index_path(doc, path)
++            if value is None:
++                # Documents without this field cannot be found via the index
++                continue
++            bucket = data.get(value)
++            if bucket is None:
++                data[value] = [doc_id]
++            else:
++                bisect.insort(bucket, doc_id)
++
++        self._indexes[path] = data
++
++    def drop_index(self, field: Union[str, Iterable[str]]) -> None:
++        """
++        Remove a previously created index.
++
++        :param field: the name of the indexed field, or an iterable of names
++                      describing the nested path it was created with
++        """
++
++        path = self._normalize_index_field(field)
++        self._indexes.pop(path, None)
++
++    @staticmethod
++    def _normalize_index_field(
++        field: Union[str, Iterable[str]]
++    ) -> tuple[str, ...]:
++        if isinstance(field, str):
++            return (field,)
++
++        path = tuple(field)
++        if not path or not all(isinstance(part, str) for part in path):
++            raise ValueError(
++                'Index field must be a string or an iterable of strings'
++            )
++        return path
++
++    def _index_data(self, path: tuple[str, ...]) -> dict[Any, list[int]]:
++        """
++        Return the up-to-date index data for a field path.
++
++        If the index was invalidated (e.g. by reopening the database or
++        truncating the table), it is rebuilt from the current table contents.
++        """
++
++        data = self._indexes[path]
++        if data is None:
++            data = {}
++            for doc_id, doc in self._read_table().items():
++                value = _resolve_index_path(doc, path)
++                if value is None:
++                    continue
++                bucket = data.get(value)
++                if bucket is None:
++                    data[value] = [doc_id]
++                else:
++                    bisect.insort(bucket, doc_id)
++            self._indexes[path] = data
++
++        return data
++
++    def _invalidate_indexes(self) -> None:
++        """
++        Mark all indexes as out of date. They are rebuilt lazily on the next
++        indexed query (see :meth:`_index_data`).
++        """
++
++        for path in self._indexes:
++            self._indexes[path] = None
++
++    def _update_indexes(
++        self,
++        before: Mapping[int, Mapping],
++        after: Mapping[int, Mapping]
++    ) -> None:
++        """
++        Bring all indexes up to date after a table write.
++
++        Added documents are inserted into the indexes incrementally. If any
++        existing document was modified or removed, the indexes cannot be
++        updated cheaply and are marked as out of date instead; they will be
++        rebuilt lazily on the next indexed query.
++        """
++
++        if not self._indexes:
++            return
++
++        added_ids = [doc_id for doc_id in after if doc_id not in before]
++        changed = any(
++            after[doc_id] is not before[doc_id]
++            for doc_id in after
++            if doc_id in before
++        ) or len(after) != len(before)
++
++        if not added_ids and not changed:
++            # Nothing relevant happened (e.g. a no-op update)
++            return
++
++        if changed:
++            self._invalidate_indexes()
++            return
++
++        for path, data in self._indexes.items():
++            assert data is not None
++            for doc_id in added_ids:
++                value = _resolve_index_path(after[doc_id], path)
++                if value is None:
++                    continue
++                bucket = data.get(value)
++                if bucket is None:
++                    data[value] = [doc_id]
++                elif bucket[-1] < doc_id:
++                    bisect.insort(bucket, doc_id)
++                else:
++                    # A document with a smaller ID already exists in this
++                    # bucket: fall back to rebuilding lazily to keep the IDs
++                    # sorted without rescanning everything now.
++                    self._invalidate_indexes()
++                    return
++
++    def _match_indexed_query(
++        self, cond: QueryLike
++    ) -> Optional[tuple[tuple[str, ...], Any, list[Callable[[Mapping], bool]]]]:
++        """
++        Analyze a query for index usage.
++
++        If the query is an equality check on an indexed field (alone or
++        combined with other conditions using ``&``), returns a tuple of
++        ``(path, value, filters)`` where ``path``/``value`` describe the
++        indexed equality condition and ``filters`` are callables that apply
++        the remaining (non-indexed) conditions to candidate documents.
++
++        Returns ``None`` if the query cannot be answered using an index.
++        """
++
++        if not self._indexes:
++            return None
++
++        hashval = getattr(cond, '_hash', None)
++        if hashval is None:
++            return None
++
++        # Decompose the query into its conjuncts (for ``&``-combined queries)
++        conjuncts: list[Any]
++        if (
++            isinstance(hashval, tuple)
++            and len(hashval) == 2
++            and hashval[0] == 'and'
++        ):
++            conjuncts = list(hashval[1])
++        else:
++            conjuncts = [hashval]
++
++        equality: Optional[tuple[tuple[str, ...], Any]] = None
++        filters: list[Callable[[Mapping], bool]] = []
++
++        for conjunct in conjuncts:
++            if (
++                isinstance(conjunct, tuple)
++                and len(conjunct) == 3
++                and conjunct[0] == '=='
++                and all(isinstance(part, str) for part in conjunct[1])
++                and tuple(conjunct[1]) in self._indexes
++            ):
++                if equality is not None:
++                    # Two different indexed equality conditions: cannot use
++                    # the index without intersecting candidate lists
++                    return None
++                equality = (tuple(conjunct[1]), conjunct[2])
++            else:
++                filters.append(self._conjunct_filter(cond, conjunct))
++
++        if equality is None:
++            return None
++
++        path, value = equality
++        if path not in self._indexes:
++            return None
++
++        return (path, value, filters)
++
++    @staticmethod
++    def _conjunct_filter(
++        cond: QueryLike,
++        conjunct: Any
++    ) -> Callable[[Mapping], bool]:
++        """
++        Build a callable applying a single query conjunct to a document.
++
++        For ``&``-combined queries the combined test short-circuits on the
++        whole document, so it can be reused for every conjunct. Otherwise the
++        conjunct's own hash is used to rebuild its test.
++        """
++
++        if isinstance(conjunct, tuple) and len(conjunct) == 2 and conjunct[0] == 'and':
++            # ``cond`` itself is the combined query: reuse its test function
++            return cond
++
++        raise RuntimeError(
++            f'Cannot apply non-combined query conjunct {conjunct!r}'
++        )
++
+     def __len__(self):
+         """
+         Count the total number of documents in this table.

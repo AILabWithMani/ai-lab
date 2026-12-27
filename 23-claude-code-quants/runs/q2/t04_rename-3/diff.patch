@@ -1,0 +1,394 @@
+diff --git a/tests/test_middlewares.py b/tests/test_middlewares.py
+index acef565..a442a79 100644
+--- a/tests/test_middlewares.py
++++ b/tests/test_middlewares.py
+@@ -14,10 +14,10 @@ doc = {'none': [None, None], 'int': 42, 'float': 3.1415899999999999,
+ 
+ def test_caching(storage):
+     # Write contents
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     # Verify contents
+-    assert doc == storage.read()
++    assert doc == storage.load()
+ 
+ 
+ def test_caching_read():
+@@ -33,10 +33,10 @@ def test_caching_write_many(storage):
+ 
+     # Write contents
+     for x in range(2):
+-        storage.write(doc)
++        storage.save(doc)
+         assert storage.memory is None  # Still cached
+ 
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     # Verify contents: Cache should be emptied and written to storage
+     assert storage.memory
+@@ -45,12 +45,12 @@ def test_caching_write_many(storage):
+ def test_caching_flush(storage):
+     # Write contents
+     for _ in range(CachingMiddleware.WRITE_CACHE_SIZE - 1):
+-        storage.write(doc)
++        storage.save(doc)
+ 
+     # Not yet flushed...
+     assert storage.memory is None
+ 
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     # Verify contents: Cache should be emptied and written to storage
+     assert storage.memory
+@@ -58,7 +58,7 @@ def test_caching_flush(storage):
+ 
+ def test_caching_flush_manually(storage):
+     # Write contents
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     storage.flush()
+ 
+@@ -68,7 +68,7 @@ def test_caching_flush_manually(storage):
+ 
+ def test_caching_write(storage):
+     # Write contents
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     storage.close()
+ 
+@@ -81,10 +81,10 @@ def test_nested():
+     storage()  # Initialization
+ 
+     # Write contents
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     # Verify contents
+-    assert doc == storage.read()
++    assert doc == storage.load()
+ 
+ 
+ def test_caching_json_write(tmpdir):
+diff --git a/tests/test_storages.py b/tests/test_storages.py
+index 6e433a1..b712a29 100644
+--- a/tests/test_storages.py
++++ b/tests/test_storages.py
+@@ -21,10 +21,10 @@ def test_json(tmpdir):
+     # Write contents
+     path = str(tmpdir.join('test.db'))
+     storage = JSONStorage(path)
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     # Verify contents
+-    assert doc == storage.read()
++    assert doc == storage.load()
+     storage.close()
+ 
+ 
+@@ -130,15 +130,15 @@ def test_json_invalid_directory():
+ def test_in_memory():
+     # Write contents
+     storage = MemoryStorage()
+-    storage.write(doc)
++    storage.save(doc)
+ 
+     # Verify contents
+-    assert doc == storage.read()
++    assert doc == storage.load()
+ 
+     # Test case for #21
+     other = MemoryStorage()
+-    other.write({})
+-    assert other.read() != storage.read()
++    other.save({})
++    assert other.load() != storage.load()
+ 
+ 
+ def test_in_memory_close():
+@@ -163,13 +163,13 @@ def test_read_once():
+         def __init__(self):
+             self.memory = None
+ 
+-        def read(self):
++        def load(self):
+             nonlocal count
+             count += 1
+ 
+             return self.memory
+ 
+-        def write(self, data):
++        def save(self, data):
+             self.memory = data
+ 
+     with TinyDB(storage=MyStorage) as db:
+@@ -194,10 +194,10 @@ def test_read_once():
+ 
+ def test_custom_with_exception():
+     class MyStorage(Storage):
+-        def read(self):
++        def load(self):
+             pass
+ 
+-        def write(self, data):
++        def save(self, data):
+             pass
+ 
+         def __init__(self):
+@@ -233,12 +233,12 @@ def test_yaml(tmpdir):
+             self.filename = filename
+             touch(filename, False)
+ 
+-        def read(self):
++        def load(self):
+             with open(self.filename) as handle:
+                 data = yaml.safe_load(handle.read())
+                 return data
+ 
+-        def write(self, data):
++        def save(self, data):
+             with open(self.filename, 'w') as handle:
+                 yaml.dump(data, handle)
+ 
+@@ -265,7 +265,7 @@ def test_encoding(tmpdir):
+     path = str(tmpdir.join('test.db'))
+     # cp936 is used for japanese encodings
+     jap_storage = JSONStorage(path, encoding="cp936")
+-    jap_storage.write(japanese_doc)
++    jap_storage.save(japanese_doc)
+ 
+     try:
+         exception = json.decoder.JSONDecodeError
+@@ -275,10 +275,10 @@ def test_encoding(tmpdir):
+     with pytest.raises(exception):
+         # cp037 is used for english encodings
+         eng_storage = JSONStorage(path, encoding="cp037")
+-        eng_storage.read()
++        eng_storage.load()
+ 
+     jap_storage = JSONStorage(path, encoding="cp936")
+-    assert japanese_doc == jap_storage.read()
++    assert japanese_doc == jap_storage.load()
+ 
+ 
+ def test_json_invalid_mode_warning(tmpdir):
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..f1ea0a8 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -163,7 +163,7 @@ def test_insert_write_failure_resets_id_counter(tmp_path):
+     db = TinyDB(tmp_path / 'test.db', storage=JSONStorage)
+     db.drop_tables()
+ 
+-    # A set is not JSON-serializable, so ``storage.write()`` fails
++    # A set is not JSON-serializable, so ``storage.save()`` fails
+     # *after* the document ID was already assigned
+     with pytest.raises(TypeError):
+         db.insert({'a': {1}})
+@@ -673,10 +673,10 @@ def test_storage_closed_once():
+         def __init__(self):
+             self.closed = False
+ 
+-        def read(self):
++        def load(self):
+             return {}
+ 
+-        def write(self, data):
++        def save(self, data):
+             pass
+ 
+         def close(self):
+@@ -845,7 +845,7 @@ def test_empty_write(tmpdir):
+     path = str(tmpdir.join('db.json'))
+ 
+     class ReadOnlyMiddleware(Middleware):
+-        def write(self, data):
++        def save(self, data):
+             raise AssertionError('No write for unchanged db')
+ 
+     TinyDB(path).close()
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..c04d22d 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -154,11 +154,11 @@ class TinyDB(TableBase):
+         # To get a set of table names, we thus construct a set of this main
+         # dict which returns a set of the dict keys which are the table names.
+         #
+-        # Storage.read() may return ``None`` if the database file is empty,
++        # Storage.load() may return ``None`` if the database file is empty,
+         # so we need to consider this case to and return an empty set in this
+         # case.
+ 
+-        return set(self.storage.read() or {})
++        return set(self.storage.load() or {})
+ 
+     def drop_tables(self) -> None:
+         """
+@@ -167,7 +167,7 @@ class TinyDB(TableBase):
+ 
+         # We drop all tables from this database by writing an empty dict
+         # to the storage thereby returning to the initial state with no tables.
+-        self.storage.write({})
++        self.storage.save({})
+ 
+         # After that we need to remember to empty the ``_tables`` dict, so we'll
+         # create new table instances when a table is accessed again.
+@@ -185,7 +185,7 @@ class TinyDB(TableBase):
+         if name in self._tables:
+             del self._tables[name]
+ 
+-        data = self.storage.read()
++        data = self.storage.load()
+ 
+         # The database is uninitialized, there's nothing to do
+         if data is None:
+@@ -199,7 +199,7 @@ class TinyDB(TableBase):
+         del data[name]
+ 
+         # Store the updated data back to the storage
+-        self.storage.write(data)
++        self.storage.save(data)
+ 
+     @property
+     def storage(self) -> Storage:
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..e2033d8 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -94,18 +94,18 @@ class CachingMiddleware(Middleware):
+         self._cache_modified_count = 0
+         self._closed = False
+ 
+-    def read(self):
++    def load(self):
+         if self._closed:
+             raise ValueError('I/O operation on closed storage')
+ 
+         if self.cache is None:
+             # Empty cache: read from the storage
+-            self.cache = self.storage.read()
++            self.cache = self.storage.load()
+ 
+         # Return the cached data
+         return self.cache
+ 
+-    def write(self, data):
++    def save(self, data):
+         if self._closed:
+             raise ValueError('I/O operation on closed storage')
+ 
+@@ -126,7 +126,7 @@ class CachingMiddleware(Middleware):
+ 
+         if self._cache_modified_count > 0:
+             # Force-flush the cache by writing the data to the storage
+-            self.storage.write(self.cache)
++            self.storage.save(self.cache)
+             self._cache_modified_count = 0
+ 
+     def close(self):
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..1c3a792 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -42,10 +42,10 @@ class Storage(ABC):
+     """
+ 
+     # Using ABCMeta as metaclass allows instantiating only storages that have
+-    # implemented read and write
++    # implemented load and save
+ 
+     @abstractmethod
+-    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++    def load(self) -> Optional[dict[str, dict[str, Any]]]:
+         """
+         Read the current state.
+ 
+@@ -57,7 +57,7 @@ class Storage(ABC):
+         raise NotImplementedError('To be overridden!')
+ 
+     @abstractmethod
+-    def write(self, data: dict[str, dict[str, Any]]) -> None:
++    def save(self, data: dict[str, dict[str, Any]]) -> None:
+         """
+         Write the current state of the database to the storage.
+ 
+@@ -122,7 +122,7 @@ class JSONStorage(Storage):
+     def close(self) -> None:
+         self._handle.close()
+ 
+-    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++    def load(self) -> Optional[dict[str, dict[str, Any]]]:
+         # Get the file size by moving the cursor to the file end and reading
+         # its location
+         self._handle.seek(0, os.SEEK_END)
+@@ -139,7 +139,7 @@ class JSONStorage(Storage):
+             # Load the JSON contents of the file
+             return json.load(self._handle)
+ 
+-    def write(self, data: dict[str, dict[str, Any]]):
++    def save(self, data: dict[str, dict[str, Any]]):
+         # Move the cursor to the beginning of the file just in case
+         self._handle.seek(0)
+ 
+@@ -174,8 +174,8 @@ class MemoryStorage(Storage):
+         super().__init__()
+         self.memory = None
+ 
+-    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++    def load(self) -> Optional[dict[str, dict[str, Any]]]:
+         return self.memory
+ 
+-    def write(self, data: dict[str, dict[str, Any]]):
++    def save(self, data: dict[str, dict[str, Any]]):
+         self.memory = data
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..7ff6adb 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -826,7 +826,7 @@ class Table:
+         """
+ 
+         # Retrieve the tables from the storage
+-        tables = self._storage.read()
++        tables = self._storage.load()
+ 
+         if tables is None:
+             # The database is empty
+@@ -845,10 +845,10 @@ class Table:
+         """
+         Perform a table update operation.
+ 
+-        The storage interface used by TinyDB only allows to read/write the
++        The storage interface used by TinyDB only allows to load/save the
+         complete database data, but not modifying only portions of it. Thus,
+-        to only update portions of the table data, we first perform a read
+-        operation, perform the update on the table data and then write
++        to only update portions of the table data, we first perform a load
++        operation, perform the update on the table data and then save
+         the updated data back to the storage.
+ 
+         As a further optimization, we don't convert the documents into the
+@@ -862,7 +862,7 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
++            tables = self._storage.load()
+ 
+             if tables is None:
+                 # The database is empty
+@@ -895,7 +895,7 @@ class Table:
+             }
+ 
+             # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            self._storage.save(tables)
+         except BaseException:
+             self._next_id = None
+             raise

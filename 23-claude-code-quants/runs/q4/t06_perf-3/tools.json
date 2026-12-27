@@ -1,0 +1,22 @@
+{
+ "steps": 59,
+ "calls": {
+  "Bash": 33,
+  "Read": 21,
+  "Edit": 5
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Bash": 2
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/bench/verify_behavior.py\", line 4, in <module>\n    from tinydb import TinyDB, Document, where\nImportError: cannot import name 'Document' from 'tinydb' (/tmp/ailab23-q4-t06_perf-3-85x1rbf8/repo/tinydb/__init__.py)"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nduplicate raises: Document with ID 11 already exists\nids/dupes/search OK\nrollback OK\nmixed batch OK: [5, 6]\nTraceback (most recent call last):\n  File \"/tmp/bench/verify_behavior.py\", line 51, in <module>\n    assert dbj.get(doc_id=50) == {'i': 50}\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+  }
+ ]
+}

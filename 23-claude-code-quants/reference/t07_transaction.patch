@@ -1,0 +1,269 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..af4cc09 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,7 +2,10 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import copy
++import threading
+ from collections.abc import Iterator
++from contextlib import contextmanager
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -14,6 +17,44 @@ from .utils import with_typehint
+ TableBase: type[Table] = with_typehint(Table)
+ 
+ 
++class _Router(Storage):
++    """
++    The storage that tables talk to. Outside a transaction it passes reads and
++    writes through. In the thread that opened a transaction, reads and writes
++    go to that transaction's private copy of the data. Other threads keep
++    reading the real storage; their writes wait for the transaction to end.
++    """
++
++    def __init__(self, storage: Storage):
++        self.storage = storage
++        self.write_lock = threading.RLock()     # held by an open transaction
++        self.local = threading.local()          # .data: this thread's transaction copy
++
++    def in_transaction(self) -> bool:
++        return hasattr(self.local, 'data')
++
++    def lock(self):
++        return self.write_lock
++
++    def read(self):
++        if self.in_transaction():
++            return self.local.data
++        return self.storage.read()
++
++    def write(self, data):
++        if self.in_transaction():
++            self.local.data = data
++            return
++        with self.write_lock:
++            self.storage.write(data)
++
++    def __getattr__(self, name):
++        return getattr(self.storage, name)
++
++    def __repr__(self):
++        return repr(self.storage)
++
++
+ class TinyDB(TableBase):
+     """
+     The main class of TinyDB.
+@@ -96,6 +137,7 @@ class TinyDB(TableBase):
+ 
+         self._opened = True
+         self._tables: dict[str, Table] = {}
++        self._router = _Router(self._storage)
+ 
+     def __repr__(self):
+ 
+@@ -127,7 +169,7 @@ class TinyDB(TableBase):
+         if name in self._tables:
+             return self._tables[name]
+ 
+-        table = self.table_class(self.storage, name, **kwargs)
++        table = self.table_class(self._router, name, **kwargs)
+         self._tables[name] = table
+ 
+         return table
+@@ -158,7 +200,7 @@ class TinyDB(TableBase):
+         # so we need to consider this case to and return an empty set in this
+         # case.
+ 
+-        return set(self.storage.read() or {})
++        return set(self._router.read() or {})
+ 
+     def drop_tables(self) -> None:
+         """
+@@ -167,7 +209,7 @@ class TinyDB(TableBase):
+ 
+         # We drop all tables from this database by writing an empty dict
+         # to the storage thereby returning to the initial state with no tables.
+-        self.storage.write({})
++        self._router.write({})
+ 
+         # After that we need to remember to empty the ``_tables`` dict, so we'll
+         # create new table instances when a table is accessed again.
+@@ -185,7 +227,7 @@ class TinyDB(TableBase):
+         if name in self._tables:
+             del self._tables[name]
+ 
+-        data = self.storage.read()
++        data = self._router.read()
+ 
+         # The database is uninitialized, there's nothing to do
+         if data is None:
+@@ -199,7 +241,40 @@ class TinyDB(TableBase):
+         del data[name]
+ 
+         # Store the updated data back to the storage
+-        self.storage.write(data)
++        self._router.write(data)
++
++    @contextmanager
++    def transaction(self):
++        """
++        Group writes: everything written inside the ``with`` block is stored
++        with one write when it ends, or not at all if it raises. Only the
++        thread that opened it sees the block's writes; other threads' writes
++        wait until it ends. Nested calls join the outer transaction.
++        """
++        router = self._router
++        if router.in_transaction():
++            yield self
++            return
++
++        with router.write_lock:
++            router.local.data = copy.deepcopy(self._storage.read())
++            committed = False
++            try:
++                yield self
++                data = router.local.data
++                del router.local.data
++                if data is not None:
++                    self._storage.write(data)
++                committed = True
++            finally:
++                if hasattr(router.local, 'data'):
++                    del router.local.data
++                for table in list(self._tables.values()):
++                    table.clear_cache()
++                    if not committed:
++                        table._next_id = None
++                # tables dropped inside the block are gone from _tables and
++                # will be recreated fresh on next access
+ 
+     @property
+     def storage(self) -> Storage:
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..645a800 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import contextlib
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -149,6 +150,13 @@ class Table:
+         if not isinstance(document, Mapping):
+             raise ValueError('Document is not a Mapping')
+ 
++        with self._write_lock():
++            return self._insert(document)
++
++    def _write_lock(self):
++        return getattr(self._storage, 'lock', contextlib.nullcontext)()
++
++    def _insert(self, document: Mapping) -> int:
+         # First, we get the document ID for the new document
+         if isinstance(document, self.document_class):
+             # For a `Document` object we use the specified ID
+@@ -263,7 +271,10 @@ class Table:
+ 
+         # First, we check the query cache to see if it has results for this
+         # query
+-        cached_results = self._query_cache.get(cond)
++        # Inside a transaction the results include uncommitted writes that
++        # other threads must not see: don't use the shared query cache.
++        in_tx = getattr(self._storage, 'in_transaction', lambda: False)()
++        cached_results = None if in_tx else self._query_cache.get(cond)
+         if cached_results is not None:
+             return cached_results[:]
+ 
+@@ -291,7 +302,7 @@ class Table:
+         # are cacheable.
+         is_cacheable: Callable[[], bool] = getattr(cond, 'is_cacheable',
+                                                    lambda: True)
+-        if is_cacheable():
++        if is_cacheable() and not in_tx:
+             # Update the query cache
+             self._query_cache[cond] = docs[:]
+ 
+@@ -862,40 +873,41 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
+-
+-            if tables is None:
+-                # The database is empty
+-                tables = {}
+-
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
+-
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
+-
+-            # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            with self._write_lock():
++                tables = self._storage.read()
++
++                if tables is None:
++                    # The database is empty
++                    tables = {}
++
++                try:
++                    raw_table = tables[self.name]
++                except KeyError:
++                    # The table does not exist yet, so it is empty
++                    raw_table = {}
++
++                # Convert the document IDs to the document ID class.
++                # This is required as the rest of TinyDB expects the document IDs
++                # to be an instance of ``self.document_id_class`` but the storage
++                # might convert dict keys to strings.
++                table = {
++                    self.document_id_class(doc_id): doc
++                    for doc_id, doc in raw_table.items()
++                }
++
++                # Perform the table update operation
++                updater(table)
++
++                # Convert the document IDs back to strings.
++                # This is required as some storages (most notably the JSON file
++                # format) don't support IDs other than strings.
++                tables[self.name] = {
++                    str(doc_id): doc
++                    for doc_id, doc in table.items()
++                }
++
++                # Write the newly updated data back to the storage
++                self._storage.write(tables)
+         except BaseException:
+             self._next_id = None
+             raise

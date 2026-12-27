@@ -1,0 +1,89 @@
+diff --git a/tests/test_tables.py b/tests/test_tables.py
+index 249fb82..39e1994 100644
+--- a/tests/test_tables.py
++++ b/tests/test_tables.py
+@@ -248,3 +248,54 @@ def test_persist_empty_does_not_wipe_existing_data(tmpdir):
+     assert len(table) == 1
+     assert table.all() == [{'a': 1}]
+     db.close()
++
++
++def test_failed_update_leaves_data_unchanged(tmpdir):
++    """An update that raises must leave the data exactly as it was.
++
++    Storages (and middlewares like ``CachingMiddleware``) may return the very
++    same document objects they hold, so an in-place update that crashes part
++    way through used to leave partially applied changes behind -- which then
++    got applied twice when the update was retried after fixing the data.
++    """
++    from tinydb import TinyDB, JSONStorage
++    from tinydb.middlewares import CachingMiddleware
++    from tinydb.operations import increment
++    from tinydb.storages import MemoryStorage
++
++    # The user's scenario: one active user is missing the field being updated
++    docs = [
++        {'name': 'a', 'active': True, 'visits': 10},
++        {'name': 'b', 'active': False, 'visits': 3},
++        {'name': 'c', 'active': True},  # no 'visits' -> increment raises KeyError
++    ]
++
++    def check(db):
++        with pytest.raises(KeyError):
++            db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++        # Data must be untouched, even before any flush/close
++        assert db.all() == docs
++
++        # A retry after fixing the missing field applies exactly once
++        db.update({'visits': 0}, where('name') == 'c')
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++        assert [d['visits'] for d in db.all()] == [11, 3, 1]
++
++    with TinyDB(str(tmpdir.join('caching-json.db')),
++                storage=CachingMiddleware(JSONStorage)) as db:
++        db.insert_multiple(docs)
++        check(db)
++
++    with TinyDB(storage=CachingMiddleware(MemoryStorage)) as db:
++        db.insert_multiple(docs)
++        check(db)
++
++    with TinyDB(storage=MemoryStorage) as db:
++        db.insert_multiple(docs)
++        check(db)
++
++    with TinyDB(str(tmpdir.join('plain-json.db')), storage=JSONStorage) as db:
++        db.insert_multiple(docs)
++        check(db)
++
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..7cb3049 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -874,12 +874,20 @@ class Table:
+                 # The table does not exist yet, so it is empty
+                 raw_table = {}
+ 
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
++            # Convert the document IDs to the document ID class and copy the
++            # documents. This is required as the rest of TinyDB expects the
++            # document IDs to be an instance of ``self.document_id_class`` but
++            # the storage might convert dict keys to strings.
++            #
++            # The copies are what makes a table update atomic: storages (and
++            # middlewares like ``CachingMiddleware``) may hand out the very
++            # same document objects they hold, so updating them in place would
++            # mutate the stored data even when the updater raises halfway
++            # through and nothing is ever written back. Working on copies
++            # means a failing update leaves the storage's data -- and with it
++            # the middleware's cache -- exactly as it was.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): dict(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 

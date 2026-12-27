@@ -1,0 +1,266 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..a6470b9 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,7 +2,10 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import threading
+ from collections.abc import Iterator
++from contextlib import contextmanager
++from typing import Optional
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -14,6 +17,88 @@ from .utils import with_typehint
+ TableBase: type[Table] = with_typehint(Table)
+ 
+ 
++class _TransactionStorage(Storage):
++    """
++    The storage wrapper that implements a running transaction.
++
++    It layers an in-memory overlay (the transaction's own writes) on top of
++    the committed storage state:
++
++    - Reads from the thread that opened the transaction see the committed
++      data merged with the block's own writes (read-your-writes).
++    - Reads from other threads go straight to the committed storage and thus
++      never observe uncommitted changes.
++    - Writes from other threads are blocked until the transaction has been
++      committed or rolled back, so concurrent modifications can't interleave
++      with the transaction's single final write.
++
++    The overlay is only handed to the underlying storage on commit (as a
++    single ``write`` call); on rollback it is discarded without ever touching
++    the storage.
++    """
++
++    def __init__(self, db: 'TinyDB', base: Storage):
++        self._db = db
++        self._base = base
++        # The committed database state, as read from the base storage when
++        # the transaction was opened (``None`` for an empty database)
++        self._committed: Optional[dict] = None
++        # This transaction's own writes, layered on top of ``_committed``
++        self._overlay: dict = {}
++        # Set when the transaction has been committed or rolled back
++        self._finished = False
++
++    def _wait(self) -> None:
++        if not self._finished:
++            # Other threads only ever see the committed state; their writes
++            # wait until the transaction has committed or rolled back. Reads
++            # are never blocked: they go straight to the base storage.
++            self._db._transaction_event.wait()
++
++    def read(self):
++        if threading.current_thread() is not self._db._transaction_owner:
++            # Other threads only ever see the committed state and can keep
++            # reading while the transaction is open; after it has ended this
++            # proxy is no longer installed, so reads simply forward to the
++            # base storage (a table instance may still hold a reference)
++            return self._base.read()
++
++        if self._committed is None:
++            # Read the committed state lazily, on first use
++            self._committed = self._base.read()
++
++        if self._committed is None:
++            # The database is empty; show only this transaction's writes
++            return self._overlay or None
++
++        # Merge the overlay into a copy of the committed data so the
++        # transaction sees its own writes without mutating the base state
++        merged = dict(self._committed)
++        for name, table in self._overlay.items():
++            if name in merged:
++                merged[name] = {**merged[name], **table}
++            else:
++                merged[name] = dict(table)
++
++        return merged
++
++    def write(self, data):
++        if threading.current_thread() is not self._db._transaction_owner:
++            # Other threads' writes wait until the transaction has committed
++            # or rolled back, then go straight to the base storage so they
++            # can't be lost in a dead overlay
++            self._wait()
++            self._base.write(data)
++            return
++
++        # The transaction's own writes never reach the storage directly;
++        # they are collected in the overlay and written in one go on commit
++        self._overlay.update(data)
++
++    def close(self):
++        self._base.close()
++
++
+ class TinyDB(TableBase):
+     """
+     The main class of TinyDB.
+@@ -97,6 +182,138 @@ class TinyDB(TableBase):
+         self._opened = True
+         self._tables: dict[str, Table] = {}
+ 
++        # Transaction state (see ``transaction()``). ``_transaction_lock``
++        # serializes transaction open/commit/rollback; ``_transaction_event``
++        # lets other threads wait for a running transaction to finish.
++        self._transaction_lock = threading.RLock()
++        self._transaction_depth = 0
++        self._transaction_owner: Optional[threading.Thread] = None
++        self._transaction_event = threading.Event()
++        self._transaction_overlay_storage: Optional[_TransactionStorage] = None
++        # Set while a transaction is running, cleared on commit/rollback.
++        # Other threads wait on this before writing to the storage.
++        self._transaction_event.set()
++
++    @contextmanager
++    def transaction(self) -> Iterator[None]:
++        """
++        Group multiple writes into a single transaction.
++
++        Use this as a context manager::
++
++            with db.transaction():
++                db.insert({'foo': 'bar'})
++                db.table('users').insert({'name': 'baz'})
++
++        Inside the block, every read (``search``, ``get``, ``all``, ``len``,
++        ``count``, ``contains``, ``tables``, ...) sees the transaction's own
++        writes, but nothing reaches the storage until the block ends. On a
++        successful exit, all changes across all tables are written to the
++        storage with a single write operation.
++
++        If the block raises an exception, nothing is written and the exception
++        propagates: afterwards the database behaves exactly as if the block had
++        never run (same data, same tables, same search results, and later
++        inserts get the same document IDs they would have got).
++
++        A ``transaction()`` call inside another one just joins the outer
++        transaction.
++
++        Transactions belong to the thread that opened them. Other threads
++        don't see uncommitted writes and can keep reading the committed state
++        while a transaction is open; their writes wait until the transaction
++        has been committed or rolled back.
++        """
++        # A nested transaction() call just joins the outer one
++        if self._transaction_depth > 0:
++            yield
++            return
++
++        with self._transaction_lock:
++            base = self._storage
++            overlay = _TransactionStorage(self, base)
++
++            # Remember what needs to be restored on rollback: the table
++            # instances (so drop_table/drop_tables can be undone), each
++            # table's document ID counter and its query cache contents
++            tables_snapshot = dict(self._tables)
++            next_id_snapshots = {name: table._next_id for name, table in self._tables.items()}
++
++            # Route all reads/writes through the overlay storage. Existing
++            # table instances hold a direct reference to the storage, so they
++            # need to be rebound; tables created inside the block pick up the
++            # overlay automatically via ``self.storage``.
++            self._storage = overlay
++            for table in self._tables.values():
++                table._storage = overlay
++
++            self._transaction_owner = threading.current_thread()
++            self._transaction_depth = 1
++            self._transaction_overlay_storage = overlay
++            # Signal that a transaction is running so other threads' writes
++            # wait until it has committed or rolled back
++            self._transaction_event.clear()
++
++        try:
++            yield
++        except BaseException:
++            # Rollback: discard the overlay and restore everything that was
++            # changed while the transaction was open
++            with self._transaction_lock:
++                overlay._finished = True
++                overlay._overlay.clear()
++                self._storage = base
++                for table in tables_snapshot.values():
++                    table._storage = base
++                self._tables = tables_snapshot
++                for name, next_id in next_id_snapshots.items():
++                    if name in self._tables:
++                        self._tables[name]._next_id = next_id
++                # Cached query results may reflect the rolled-back writes;
++                # drop them so subsequent searches see the restored state
++                for table in self._tables.values():
++                    table.clear_cache()
++
++                self._transaction_depth = 0
++                self._transaction_owner = None
++                self._transaction_overlay_storage = None
++                self._transaction_event.set()
++            raise
++        else:
++            # Commit: hand the overlay to the storage in one single write
++            with self._transaction_lock:
++                data = overlay.read() or {}
++                overlay._finished = True
++                overlay._overlay.clear()
++                base.write(data)
++
++                self._storage = base
++                for table in tables_snapshot.values():
++                    table._storage = base
++                self._tables = tables_snapshot
++                # The storage state changed, so cached query results are stale
++                for table in self._tables.values():
++                    table.clear_cache()
++
++                self._transaction_depth = 0
++                self._transaction_owner = None
++                self._transaction_overlay_storage = None
++                self._transaction_event.set()
++
++    def _wait_for_transaction(self) -> None:
++        """
++        Block while a transaction opened by another thread is running.
++
++        Called before writing to the storage so concurrent modifications can't
++        interleave with a running transaction's single final write. Reads are
++        not blocked: other threads keep seeing the committed state.
++        """
++        if (self._transaction_depth > 0 and
++                threading.current_thread() is not self._transaction_owner):
++            # Another thread is in a transaction: this thread's writes wait
++            # until it has committed or rolled back
++            self._transaction_event.wait()
++
+     def __repr__(self):
+ 
+         args = [
+@@ -158,12 +375,14 @@ class TinyDB(TableBase):
+         # so we need to consider this case to and return an empty set in this
+         # case.
+ 
++        self._wait_for_transaction()
+         return set(self.storage.read() or {})
+ 
+     def drop_tables(self) -> None:
+         """
+         Drop all tables from the database. **CANNOT BE REVERSED!**
+         """
++        self._wait_for_transaction()
+ 
+         # We drop all tables from this database by writing an empty dict
+         # to the storage thereby returning to the initial state with no tables.
+@@ -179,6 +398,7 @@ class TinyDB(TableBase):
+ 
+         :param name: The name of the table to drop.
+         """
++        self._wait_for_transaction()
+ 
+         # If the table is currently opened, we need to forget the table class
+         # instance

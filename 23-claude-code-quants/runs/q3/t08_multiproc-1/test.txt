@@ -1,0 +1,287 @@
+FFFFFF                                                                   [100%]
+=================================== FAILURES ===================================
+_______________________ test_many_processes_lose_nothing _______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-493/test_many_processes_lose_nothi0')
+
+    def test_many_processes_lose_nothing(tmp_path):
+        path = str(tmp_path / 'jobs.json')
+        db = TinyDB(path)
+>       db.insert({'kind': 'counter', 'count': 0})
+
+hidden_t08_multiproc.py:29: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:162: in insert
+    doc_id = self._get_next_id()
+             ^^^^^^^^^^^^^^^^^^^
+tinydb/table.py:800: in _get_next_id
+    table = self._read_table()
+            ^^^^^^^^^^^^^^^^^^
+tinydb/table.py:829: in _read_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+tinydb/storages.py:198: in read
+    with self._shared_lock():
+         ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tinydb.storages.JSONStorage object at 0xea2b2ecafd10>
+
+    def _shared_lock(self):
+        """
+        Lock the database for reading.
+    
+        Returns a no-op context manager when locking is unavailable or when the
+        file is opened read-only, as nothing can be corrupted in that case.
+        """
+>       if not self._locking_enabled:
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'JSONStorage' object has no attribute '_locking_enabled'
+
+tinydb/storages.py:262: AttributeError
+_______________________ test_ids_unique_between_handles ________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-493/test_ids_unique_between_handle0')
+
+    def test_ids_unique_between_handles(tmp_path):
+        path = str(tmp_path / 'db.json')
+        a, b = TinyDB(path), TinyDB(path)
+>       ids = [a.insert({'by': 'a'}), b.insert({'by': 'b'}), a.insert({'by': 'a'})]
+               ^^^^^^^^^^^^^^^^^^^^^
+
+hidden_t08_multiproc.py:49: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:162: in insert
+    doc_id = self._get_next_id()
+             ^^^^^^^^^^^^^^^^^^^
+tinydb/table.py:800: in _get_next_id
+    table = self._read_table()
+            ^^^^^^^^^^^^^^^^^^
+tinydb/table.py:829: in _read_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+tinydb/storages.py:198: in read
+    with self._shared_lock():
+         ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tinydb.storages.JSONStorage object at 0xea2b2ecaf080>
+
+    def _shared_lock(self):
+        """
+        Lock the database for reading.
+    
+        Returns a no-op context manager when locking is unavailable or when the
+        file is opened read-only, as nothing can be corrupted in that case.
+        """
+>       if not self._locking_enabled:
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'JSONStorage' object has no attribute '_locking_enabled'
+
+tinydb/storages.py:262: AttributeError
+_______________ test_search_not_stale_after_other_handle_writes ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-493/test_search_not_stale_after_ot0')
+
+    def test_search_not_stale_after_other_handle_writes(tmp_path):
+        path = str(tmp_path / 'db.json')
+        a, b = TinyDB(path), TinyDB(path)
+>       a.insert({'n': 1})
+
+hidden_t08_multiproc.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:162: in insert
+    doc_id = self._get_next_id()
+             ^^^^^^^^^^^^^^^^^^^
+tinydb/table.py:800: in _get_next_id
+    table = self._read_table()
+            ^^^^^^^^^^^^^^^^^^
+tinydb/table.py:829: in _read_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+tinydb/storages.py:198: in read
+    with self._shared_lock():
+         ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tinydb.storages.JSONStorage object at 0xea2b2ecd3980>
+
+    def _shared_lock(self):
+        """
+        Lock the database for reading.
+    
+        Returns a no-op context manager when locking is unavailable or when the
+        file is opened read-only, as nothing can be corrupted in that case.
+        """
+>       if not self._locking_enabled:
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'JSONStorage' object has no attribute '_locking_enabled'
+
+tinydb/storages.py:262: AttributeError
+___________________ test_failed_write_does_not_block_others ____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-493/test_failed_write_does_not_blo0')
+
+    def test_failed_write_does_not_block_others(tmp_path):
+        ctx = mp.get_context('fork')
+        q = ctx.Queue()
+        p = ctx.Process(target=_fail_then_insert, args=(str(tmp_path / 'f.json'), q))
+        p.start()
+        p.join(20)
+        if p.is_alive():
+            p.kill()
+            pytest.fail('a writer blocked after another writer failed')
+>       assert q.get(timeout=5) == 2
+               ^^^^^^^^^^^^^^^^
+
+hidden_t08_multiproc.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <multiprocessing.queues.Queue object at 0xea2b2ecb9610>, block = True
+timeout = 4.999995408114046
+
+    def get(self, block=True, timeout=None):
+        if self._closed:
+            raise ValueError(f"Queue {self!r} is closed")
+        if block and timeout is None:
+            with self._rlock:
+                res = self._recv_bytes()
+            self._sem.release()
+        else:
+            if block:
+                deadline = time.monotonic() + timeout
+            if not self._rlock.acquire(block, timeout):
+                raise Empty
+            try:
+                if block:
+                    timeout = deadline - time.monotonic()
+                    if not self._poll(timeout):
+>                       raise Empty
+E                       _queue.Empty
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/queues.py:114: Empty
+----------------------------- Captured stderr call -----------------------------
+Process ForkProcess-1:
+Traceback (most recent call last):
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/tmp/ailab23-q3-t08_multiproc-1-xq2ddln4/repo/hidden_t08_multiproc.py", line 78, in _fail_then_insert
+    a.insert({'x': 1})
+  File "/tmp/ailab23-q3-t08_multiproc-1-xq2ddln4/repo/tinydb/table.py", line 162, in insert
+    doc_id = self._get_next_id()
+             ^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-1-xq2ddln4/repo/tinydb/table.py", line 800, in _get_next_id
+    table = self._read_table()
+            ^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-1-xq2ddln4/repo/tinydb/table.py", line 829, in _read_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-1-xq2ddln4/repo/tinydb/storages.py", line 198, in read
+    with self._shared_lock():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-1-xq2ddln4/repo/tinydb/storages.py", line 262, in _shared_lock
+    if not self._locking_enabled:
+           ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'JSONStorage' object has no attribute '_locking_enabled'
+_____________________ test_killed_mid_save_never_corrupts ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-493/test_killed_mid_save_never_cor0')
+
+    def test_killed_mid_save_never_corrupts(tmp_path):
+        path = str(tmp_path / 'k.json')
+        ctx = mp.get_context('fork')
+        rnd = random.Random(7)
+        for k in range(30):
+            if os.path.exists(path):
+                os.remove(path)
+            db = TinyDB(path)
+>           db.insert({'pad': '', 'i': -1})
+
+hidden_t08_multiproc.py:115: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:162: in insert
+    doc_id = self._get_next_id()
+             ^^^^^^^^^^^^^^^^^^^
+tinydb/table.py:800: in _get_next_id
+    table = self._read_table()
+            ^^^^^^^^^^^^^^^^^^
+tinydb/table.py:829: in _read_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+tinydb/storages.py:198: in read
+    with self._shared_lock():
+         ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tinydb.storages.JSONStorage object at 0xea2b2eb59b80>
+
+    def _shared_lock(self):
+        """
+        Lock the database for reading.
+    
+        Returns a no-op context manager when locking is unavailable or when the
+        file is opened read-only, as nothing can be corrupted in that case.
+        """
+>       if not self._locking_enabled:
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'JSONStorage' object has no attribute '_locking_enabled'
+
+tinydb/storages.py:262: AttributeError
+_______________________ test_project_suite_still_passes ________________________
+
+    def test_project_suite_still_passes():
+        p = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'],
+                           capture_output=True, text=True)
+>       assert p.returncode == 0, p.stdout[-3000:]
+E       AssertionError: ..
+E         ERROR tests/test_tinydb.py::test_remove[json] - AttributeError: 'JSONStorage'...
+E         ERROR tests/test_tinydb.py::test_remove_all_fails[json] - AttributeError: 'JS...
+E         ERROR tests/test_tinydb.py::test_remove_multiple[json] - AttributeError: 'JSO...
+E         ERROR tests/test_tinydb.py::test_remove_ids[json] - AttributeError: 'JSONStor...
+E         ERROR tests/test_tinydb.py::test_remove_returns_ids[json] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_remove_ids_missing[json] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_remove_ids_mixed[json] - AttributeError: 'JS...
+E         ERROR tests/test_tinydb.py::test_update[json] - AttributeError: 'JSONStorage'...
+E         ERROR tests/test_tinydb.py::test_update_all[json] - AttributeError: 'JSONStor...
+E         ERROR tests/test_tinydb.py::test_update_returns_ids[json] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_update_transform[json] - AttributeError: 'JS...
+E         ERROR tests/test_tinydb.py::test_update_custom_transform_callable[json] - Att...
+E         ERROR tests/test_tinydb.py::test_move_document_between_tables[json] - Attribu...
+E         ERROR tests/test_tinydb.py::test_update_ids[json] - AttributeError: 'JSONStor...
+E         ERROR tests/test_tinydb.py::test_update_ids_missing[json] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_update_ids_mixed[json] - AttributeError: 'JS...
+E         ERROR tests/test_tinydb.py::test_doc_id_missing_consistency[json] - Attribute...
+E         ERROR tests/test_tinydb.py::test_doc_ids_string_coercion[json] - AttributeErr...
+E         ERROR tests/test_tinydb.py::test_doc_ids_invalid_are_skipped[json] - Attribut...
+E         ERROR tests/test_tinydb.py::test_update_multiple[json] - AttributeError: 'JSO...
+E         ERROR tests/test_tinydb.py::test_update_multiple_operation[json] - AttributeE...
+E         ERROR tests/test_tinydb.py::test_upsert[json] - AttributeError: 'JSONStorage'...
+E         ERROR tests/test_tinydb.py::test_upsert_by_id[json] - AttributeError: 'JSONSt...
+E         ERROR tests/test_tinydb.py::test_search[json] - AttributeError: 'JSONStorage'...
+E         ERROR tests/test_tinydb.py::test_search_path[json] - AttributeError: 'JSONSto...
+E         ERROR tests/test_tinydb.py::test_search_no_results_cache[json] - AttributeErr...
+E         ERROR tests/test_tinydb.py::test_get[json] - AttributeError: 'JSONStorage' ob...
+E         ERROR tests/test_tinydb.py::test_get_ids[json] - AttributeError: 'JSONStorage...
+E         ERROR tests/test_tinydb.py::test_get_multiple_ids[json] - AttributeError: 'JS...
+E         ERROR tests/test_tinydb.py::test_get_invalid[json] - AttributeError: 'JSONSto...
+E         ERROR tests/test_tinydb.py::test_count[json] - AttributeError: 'JSONStorage' ...
+E         ERROR tests/test_tinydb.py::test_contains[json] - AttributeError: 'JSONStorag...
+E         ERROR tests/test_tinydb.py::test_contains_ids[json] - AttributeError: 'JSONSt...
+E         ERROR tests/test_tinydb.py::test_contains_invalid[json] - AttributeError: 'JS...
+E         ERROR tests/test_tinydb.py::test_get_idempotent[json] - AttributeError: 'JSON...
+E         ERROR tests/test_tinydb.py::test_tinydb_is_iterable[json] - AttributeError: '...
+E         ERROR tests/test_tinydb.py::test_insert_multiple_with_single_dict[json] - Att...
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '... AttributeError: \'...\nERROR tests/test_tinydb.py::test_insert_multiple_with_single_dict[json] - Att...\n', stderr='').returncode
+
+hidden_t08_multiproc.py:133: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t08_multiproc.py::test_many_processes_lose_nothing - AttributeE...
+FAILED hidden_t08_multiproc.py::test_ids_unique_between_handles - AttributeEr...
+FAILED hidden_t08_multiproc.py::test_search_not_stale_after_other_handle_writes
+FAILED hidden_t08_multiproc.py::test_failed_write_does_not_block_others - _qu...
+FAILED hidden_t08_multiproc.py::test_killed_mid_save_never_corrupts - Attribu...
+FAILED hidden_t08_multiproc.py::test_project_suite_still_passes - AssertionEr...

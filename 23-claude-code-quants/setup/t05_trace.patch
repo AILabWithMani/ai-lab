@@ -1,0 +1,39 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..d135ac3 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -197,6 +197,20 @@ def test_insert_multiple_mixed_document_and_dict(db: TinyDB):
+     assert db.get(doc_id=2) == {'int': 2, 'char': 'auto'}
+ 
+ 
++def test_restore_backup_then_keep_inserting(db: TinyDB):
++    db.drop_tables()
++    db.insert({'n': 0})
++
++    # restore three documents from a backup, keeping their IDs
++    db.insert_multiple(Document({'n': i}, doc_id=i) for i in (3, 4, 5))
++
++    for i in range(5):
++        db.insert({'n': 10 + i})
++
++    assert len(db) == 9
++    assert len({doc.doc_id for doc in db}) == 9
++
++
+ def test_insert_invalid_type_raises_error(db: TinyDB):
+     with pytest.raises(ValueError, match='Document is not a Mapping'):
+         # object() as an example of a non-mapping-type
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..905cc7e 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -207,9 +207,6 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
+-                    # Same as insert(): don't reuse this ID for later
+-                    # auto-assigned documents in this batch.
+-                    self._next_id = None
+                     continue
+ 
+                 # Generate new document ID for this document.

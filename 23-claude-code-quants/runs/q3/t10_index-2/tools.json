@@ -1,0 +1,10 @@
+{
+ "steps": 17,
+ "calls": {
+  "Bash": 6,
+  "Read": 11
+ },
+ "tool_errors": 0,
+ "errors_by_tool": {},
+ "errors": []
+}

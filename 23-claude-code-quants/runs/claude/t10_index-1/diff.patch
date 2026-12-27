@@ -1,0 +1,677 @@
+diff --git a/README.rst b/README.rst
+index d189a48..471078f 100644
+--- a/README.rst
++++ b/README.rst
+@@ -111,6 +111,20 @@ Tables
+     >>> table.all()
+     [{'value': True}]
+ 
++Indexes
++=======
++
++.. code-block:: python
++
++    >>> db.create_index('email')
++    >>> db.create_index(('address', 'city'))   # nested field
++    >>> db.search(User.email == 'john@example.com')   # no table scan
++    >>> db.drop_index('email')
++
++Equality queries on an indexed field, alone or combined with other conditions
++using ``&``, only check the documents with that value. Indexes are kept in
++memory and are not saved to the database file.
++
+ Using Middlewares
+ =================
+ 
+diff --git a/tests/test_indexes.py b/tests/test_indexes.py
+new file mode 100644
+index 0000000..c8e130c
+--- /dev/null
++++ b/tests/test_indexes.py
+@@ -0,0 +1,205 @@
++import random
++import time
++
++import pytest  # type: ignore
++
++from tinydb import TinyDB, where
++from tinydb.middlewares import CachingMiddleware
++from tinydb.storages import MemoryStorage
++from tinydb.table import Document, Table
++
++
++def scan(table, cond):
++    """What a search without any index returns."""
++    return [doc for doc in table.all() if cond(doc)]
++
++
++def queries():
++    yield where('a') == 1
++    yield where('a') == 1.0
++    yield where('a') == True  # noqa: E712
++    yield where('a') == 'x'
++    yield where('a') == [1, 2]
++    yield where('a') == (1, 2)
++    yield where('a') == {'k': 1}
++    yield where('a') == None  # noqa: E711
++    yield where('a') == 99
++    yield (where('a') == 1) & (where('b') > 1)
++    yield (where('b') > 1) & (where('a') == 2)
++    yield (where('a') == 1) & (where('n')['c'] == 'x')
++    yield where('n')['c'] == 'x'
++    yield where('n')['c'] == 'y'
++    yield (where('a') == 1) | (where('a') == 2)
++    yield ~(where('a') == 1)
++    yield where('a').map(lambda v: v) == 1
++    yield where('b') == 3
++
++
++def check(table):
++    for cond in queries():
++        # Queries such as ``== [1, 2]`` and ``== (1, 2)`` share a cache entry
++        table.clear_cache()
++        expected = scan(table, cond)
++        found = table.search(cond)
++        assert found == expected, cond
++        assert [d.doc_id for d in found] == [d.doc_id for d in expected]
++        assert table.count(cond) == len(expected)
++        assert table.contains(cond) == bool(expected)
++        first = table.get(cond)
++        if expected:
++            assert first == expected[0]
++            assert first.doc_id == expected[0].doc_id
++        else:
++            assert first is None
++
++
++def random_doc(rnd):
++    doc = {}
++    if rnd.random() < 0.9:
++        doc['a'] = rnd.choice([1, 2, 1.0, True, 'x', [1, 2], (1, 2),
++                               {'k': 1}, None, 'y', 3])
++    doc['b'] = rnd.randint(0, 3)
++    if rnd.random() < 0.7:
++        doc['n'] = rnd.choice([{'c': 'x'}, {'c': 'y'}, {'d': 1}, 'str',
++                               [1], {'c': ['x']}])
++    return doc
++
++
++def make_table(kind, tmp_path):
++    if kind == 'memory':
++        db = TinyDB(storage=MemoryStorage)
++    elif kind == 'caching':
++        db = TinyDB(storage=CachingMiddleware(MemoryStorage))
++    else:
++        db = TinyDB(tmp_path / 'db.json')
++    return db, db.table('t')
++
++
++@pytest.mark.parametrize('kind', ['memory', 'caching', 'json'])
++def test_index_matches_scan_after_writes(kind, tmp_path):
++    rnd = random.Random(1)
++    db, table = make_table(kind, tmp_path)
++    table.insert_multiple(random_doc(rnd) for _ in range(50))
++
++    table.create_index('a')
++    table.create_index(('n', 'c'))
++    check(table)
++
++    for step in range(150):
++        op = rnd.randrange(11)
++        if op == 0:
++            table.insert(random_doc(rnd))
++        elif op == 1:
++            table.insert_multiple(random_doc(rnd) for _ in range(3))
++        elif op == 2:
++            table.update({'a': rnd.choice([1, 2, 'x'])},
++                         where('b') == rnd.randint(0, 3))
++        elif op == 3:
++            def fn(doc):
++                doc['n'] = {'c': rnd.choice(['x', 'y'])}
++            table.update(fn, where('a') == 1)
++        elif op == 4:
++            table.update_multiple([
++                ({'a': 2}, where('b') == 0),
++                ({'a': 'y'}, where('b') == 1),
++            ])
++        elif op == 5:
++            table.upsert({'a': 3, 'b': 3}, where('a') == 3)
++        elif op == 6:
++            table.remove(where('b') == rnd.randint(0, 3))
++        elif op == 7:
++            ids = [d.doc_id for d in table.all()]
++            if ids:
++                table.remove(doc_ids=rnd.sample(ids, min(2, len(ids))))
++        elif op == 8 and rnd.random() < 0.2:
++            table.truncate()
++        elif op == 9:
++            ids = [d.doc_id for d in table.all()]
++            new_id = (max(ids) + 5) if ids else 1
++            table.insert(Document(random_doc(rnd), doc_id=new_id))
++        elif op == 10:
++            table.update({'a': 1}, doc_ids=[1, 2, 3])
++        check(table)
++
++    if kind == 'json':
++        db.close()
++        db2 = TinyDB(tmp_path / 'db.json')
++        table2 = db2.table('t')
++        table2.create_index('a')
++        check(table2)
++        db2.close()
++
++
++def test_index_sees_writes_from_other_table_instances():
++    db = TinyDB(storage=MemoryStorage)
++    table = db.table('t')
++    table.insert({'a': 1})
++    table.create_index('a')
++
++    other = Table(db.storage, 't')
++    other.insert({'a': 1})
++    assert len(table.search(where('a') == 1)) == 2
++    other.update({'a': 2}, doc_ids=[1])
++    assert table.search(where('a') == 2) == [{'a': 2}]
++
++    db.storage.write({'t': {'7': {'a': 2}}})
++    assert table.get(where("a") == 2).doc_id == 7
++
++
++def test_default_table_and_drop_index():
++    db = TinyDB(storage=MemoryStorage)
++    db.insert_multiple({'a': i % 3} for i in range(9))
++    db.create_index('a')
++    db.create_index('a')
++    assert [d.doc_id for d in db.search(where('a') == 1)] == [2, 5, 8]
++    db.drop_index('a')
++    db.drop_index('a')
++    db.insert({'a': 1})
++    assert [d.doc_id for d in db.search(where('a') == 1)] == [2, 5, 8, 10]
++
++    with pytest.raises(ValueError):
++        db.create_index(())
++    with pytest.raises(ValueError):
++        db.create_index(['a', 1])
++
++
++def test_indexed_lookup_does_not_scan():
++    db = TinyDB(storage=MemoryStorage)
++    db.insert_multiple({'a': i} for i in range(100))
++    db.create_index('a')
++
++    calls = []
++    cond = where('a') == 5
++    original = cond._test
++    cond._test = lambda doc: calls.append(doc) or original(doc)
++    assert db.get(cond) == {'a': 5}
++    assert db.search(cond) == [{'a': 5}]
++    assert len(calls) == 2
++
++
++def test_lookup_performance():
++    n = 200_000
++    db = TinyDB(storage=MemoryStorage)
++    db.insert_multiple({'email': f'user{i}@x.org', 'i': i} for i in range(n))
++    db.create_index('email')
++
++    rnd = random.Random(0)
++    values = [f'user{rnd.randrange(n)}@x.org' for _ in range(2000)]
++    start = time.perf_counter()
++    for value in values:
++        assert len(db.search(where('email') == value)) == 1
++    assert time.perf_counter() - start < 1
++
++
++def test_insert_and_lookup_performance():
++    n = 100_000
++    db = TinyDB(storage=MemoryStorage)
++    db.insert_multiple({'email': f'user{i}@x.org', 'i': i} for i in range(n))
++    db.create_index('email')
++
++    start = time.perf_counter()
++    for i in range(1000):
++        db.insert({'email': f'new{i}@x.org', 'i': n + i})
++        assert db.get(where('email') == f'new{i}@x.org')['i'] == n + i
++        assert db.contains(where('email') == f'user{i}@x.org')
++    assert time.perf_counter() - start < 2
+diff --git a/tinydb/queries.py b/tinydb/queries.py
+index 925fb07..12d70b4 100644
+--- a/tinydb/queries.py
++++ b/tinydb/queries.py
+@@ -19,7 +19,7 @@ False
+ import re
+ from collections.abc import Mapping, Callable, Sequence
+ from operator import ge, gt, le, lt
+-from typing import Any, Union, Optional, NoReturn, Protocol
++from typing import Any, Union, Optional, NoReturn, Protocol, cast
+ 
+ from .utils import freeze
+ 
+@@ -98,6 +98,13 @@ class QueryInstance:
+     instance can be used as a key in a dictionary.
+     """
+ 
++    # Structure hints used by table indexes. ``_index_eq`` is a
++    # ``(path, value)`` pair for an equality test on a plain field path and
++    # ``_index_and`` holds the two operands of an AND. Defined on the class so
++    # ``Query.__getattr__`` never turns them into path queries.
++    _index_eq: Optional[tuple[tuple[str, ...], Any]] = None
++    _index_and: Optional[tuple['QueryInstance', 'QueryInstance']] = None
++
+     def __init__(self, test: Callable[[Mapping], bool], hashval: Optional[tuple]):
+         self._test = test
+         if hashval is not None:
+@@ -146,7 +153,10 @@ class QueryInstance:
+             hashval = ('and', frozenset([self._hash, other._hash]))
+         else:
+             hashval = None
+-        return QueryInstance(lambda value: self(value) and other(value), hashval)
++        query = QueryInstance(lambda value: self(value) and other(value),
++                              hashval)
++        query._index_and = (self, other)
++        return query
+ 
+     def __or__(self, other: 'QueryInstance') -> 'QueryInstance':
+         # We use a frozenset for the hash as the OR operation is commutative
+@@ -301,11 +311,19 @@ class Query(QueryInstance):
+ 
+         :param rhs: The value to compare against
+         """
+-        return self._generate_test(
++        query = self._generate_test(
+             lambda value: value == rhs,
+             ('==', self._path, freeze(rhs))
+         )
+ 
++        # Only plain field paths resolved by the stock ``_generate_test`` can
++        # be answered by an index (``map()`` adds callables to the path)
++        if (type(self)._generate_test is Query._generate_test
++                and all(isinstance(part, str) for part in self._path)):
++            query._index_eq = (cast(tuple[str, ...], self._path), rhs)
++
++        return query
++
+     def __ne__(self, rhs: Any):
+         """
+         Test a dict value for inequality.
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..44c1bb3 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import weakref
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -19,6 +20,79 @@ from .utils import LRUCache
+ 
+ __all__ = ('Document', 'Table')
+ 
++# Marker for a document that doesn't have the indexed field
++_MISSING = object()
++
++# Write counters per storage and table name. Every write through a ``Table``
++# bumps the counter, so an index can tell whether another ``Table`` instance
++# on the same storage changed the data behind its back.
++_write_counters: 'weakref.WeakKeyDictionary[Any, dict[str, int]]' = \
++    weakref.WeakKeyDictionary()
++_unreferenceable_counters: dict[int, dict[str, int]] = {}
++
++
++def _table_counters(storage: Any) -> dict[str, int]:
++    try:
++        return _write_counters.setdefault(storage, {})
++    except TypeError:
++        # Storage can't be weakly referenced (e.g. uses ``__slots__``)
++        return _unreferenceable_counters.setdefault(id(storage), {})
++
++
++def _resolve_path(doc: Any, path: tuple[str, ...]) -> Any:
++    """Resolve ``path`` in ``doc`` exactly like ``Query`` does."""
++    try:
++        for part in path:
++            doc = doc[part]
++    except (KeyError, TypeError):
++        return _MISSING
++    return doc
++
++
++def _equality_terms(cond: Any) -> Iterator[tuple[tuple[str, ...], Any]]:
++    """Yield the ``(path, value)`` equalities that ``cond`` requires."""
++    stack = [cond]
++    while stack:
++        query = stack.pop()
++        eq = getattr(query, '_index_eq', None)
++        if eq is not None:
++            yield eq
++        operands = getattr(query, '_index_and', None)
++        if operands is not None:
++            stack.extend(operands)
++
++
++class _Index:
++    """Maps the values of one field to the IDs of the documents holding them."""
++
++    def __init__(self, path: tuple[str, ...]):
++        self.path = path
++        # value -> IDs of the documents with that value, in table order
++        self.values: dict[Any, list[str]] = {}
++        # IDs of documents whose value can't be hashed or looked up; they are
++        # candidates for every lookup
++        self.unindexed: list[str] = []
++
++    def add(self, doc_id: str, doc: Any) -> None:
++        try:
++            value = _resolve_path(doc, self.path)
++        except Exception:
++            self.unindexed.append(doc_id)
++            return
++
++        if value is _MISSING:
++            # Queries never match a document without the field
++            return
++
++        try:
++            bucket = self.values.get(value)
++            if bucket is None:
++                self.values[value] = [doc_id]
++            else:
++                bucket.append(doc_id)
++        except Exception:
++            self.unindexed.append(doc_id)
++
+ 
+ class Document(dict):
+     """
+@@ -109,6 +183,16 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Field indexes (see ``create_index``). They describe the raw table
++        # dict ``_indexed_table`` as of write counter ``_indexed_count``.
++        self._indexes: dict[tuple[str, ...], _Index] = {}
++        self._indexed_table: Optional[Mapping] = None
++        self._indexed_len = 0
++        self._indexed_count = -1
++        # Raw doc ID -> position in the table, to merge candidate lists
++        self._index_positions: dict[str, int] = {}
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -161,6 +245,12 @@ class Table:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
++        if self.document_id_class in (int, str):
++            # IDs survive the round trip through ``str``, so we can add the
++            # document without converting the whole table
++            self._insert_raw(doc_id, dict(document))
++            return doc_id
++
+         # Now, we update the table and add the document
+         def updater(table: dict):
+             if doc_id in table:
+@@ -267,14 +357,26 @@ class Table:
+         if cached_results is not None:
+             return cached_results[:]
+ 
+-        # Perform the search by applying the query to all documents.
+-        # Then, only if the document matches the query, convert it
+-        # to the document class and document ID class.
+-        docs = [
+-            self.document_class(doc, self.document_id_class(doc_id))
+-            for doc_id, doc in self._read_table().items()
+-            if cond(doc)
+-        ]
++        table = self._read_table()
++        candidates = self._index_candidates(cond, table)
++
++        if candidates is not None:
++            # An index narrowed down the documents to check
++            docs = [
++                self.document_class(doc, self.document_id_class(doc_id))
++                for doc_id in candidates
++                for doc in (table[doc_id],)
++                if cond(doc)
++            ]
++        else:
++            # Perform the search by applying the query to all documents.
++            # Then, only if the document matches the query, convert it
++            # to the document class and document ID class.
++            docs = [
++                self.document_class(doc, self.document_id_class(doc_id))
++                for doc_id, doc in table.items()
++                if cond(doc)
++            ]
+ 
+         # Only cache cacheable queries.
+         #
+@@ -396,7 +498,15 @@ class Table:
+             # doesn't think that `doc_id_` (which is a string) needs
+             # to have the same type as `doc_id` which is this function's
+             # parameter and is an optional `int`.
+-            for doc_id_, doc in self._read_table().items():
++            candidates = self._index_candidates(cond, table)
++            if candidates is not None:
++                items: Iterable[tuple[str, Mapping]] = (
++                    (doc_id_, table[doc_id_]) for doc_id_ in candidates
++                )
++            else:
++                items = table.items()
++
++            for doc_id_, doc in items:
+                 if cond(doc):
+                     return self.document_class(
+                         doc,
+@@ -762,6 +872,134 @@ class Table:
+ 
+         self._query_cache.clear()
+ 
++    def create_index(self, field: Union[str, list[str], tuple[str, ...]]) -> None:
++        """
++        Create an index on a field.
++
++        While the index exists, ``search``, ``get``, ``count`` and
++        ``contains`` with a query that tests the field for equality (alone or
++        combined with other conditions using ``&``) only look at the
++        documents having that value instead of scanning the whole table.
++
++        Indexes live in memory and are not stored in the database.
++
++        :param field: the field name, or a list/tuple of names for a nested
++                      field like ``('address', 'city')``
++        """
++        path = self._index_path(field)
++        if path in self._indexes:
++            return
++
++        self._indexes[path] = _Index(path)
++
++        # Build all indexes from the current table contents
++        self._indexed_table = None
++        self._sync_indexes(self._read_table())
++
++    def drop_index(self, field: Union[str, list[str], tuple[str, ...]]) -> None:
++        """
++        Drop the index on a field. Does nothing if there is no such index.
++
++        :param field: the field name, or a list/tuple of names for a nested
++                      field
++        """
++        self._indexes.pop(self._index_path(field), None)
++
++        if not self._indexes:
++            self._indexed_table = None
++            self._index_positions = {}
++
++    @staticmethod
++    def _index_path(field: Union[str, list[str], tuple[str, ...]]) -> tuple[str, ...]:
++        path = (field,) if isinstance(field, str) else tuple(field)
++
++        if not path or not all(isinstance(part, str) for part in path):
++            raise ValueError('An index field must be a name or a non-empty '
++                             'list/tuple of names')
++
++        return path
++
++    def _write_count(self) -> int:
++        return _table_counters(self._storage).get(self.name, 0)
++
++    def _bump_write_count(self) -> int:
++        counters = _table_counters(self._storage)
++        count = counters.get(self.name, 0) + 1
++        counters[self.name] = count
++        return count
++
++    def _indexes_in_sync(self, table: Mapping) -> bool:
++        return (
++            table is self._indexed_table
++            and len(table) == self._indexed_len
++            and self._write_count() == self._indexed_count
++        )
++
++    def _sync_indexes(self, table: Mapping) -> None:
++        """
++        Rebuild the indexes unless they already describe ``table``.
++        """
++        if self._indexes_in_sync(table):
++            return
++
++        indexes = list(self._indexes.values())
++        for index in indexes:
++            index.values = {}
++            index.unindexed = []
++
++        positions = {}
++        for position, (doc_id, doc) in enumerate(table.items()):
++            positions[doc_id] = position
++            for index in indexes:
++                index.add(doc_id, doc)
++
++        self._index_positions = positions
++        self._indexed_table = table
++        self._indexed_len = len(table)
++        self._indexed_count = self._write_count()
++
++    def _index_candidates(
++        self, cond: QueryLike, table: Mapping
++    ) -> Optional[list[str]]:
++        """
++        Use an index to find the IDs of the documents that may match
++        ``cond``, in table order.
++
++        Returns ``None`` if no index applies and the table has to be scanned.
++        Every document matching ``cond`` is among the candidates, but the
++        candidates still have to be checked against ``cond``.
++        """
++        if not self._indexes:
++            return None
++
++        terms = [
++            (index, value)
++            for path, value in _equality_terms(cond)
++            for index in (self._indexes.get(path),)
++            if index is not None
++        ]
++        if not terms:
++            return None
++
++        self._sync_indexes(table)
++
++        best: Optional[list[str]] = None
++        for index, value in terms:
++            try:
++                bucket = index.values.get(value, [])
++            except Exception:
++                # Unhashable value: this index can't help
++                continue
++
++            if index.unindexed:
++                bucket = sorted(bucket + index.unindexed,
++                                key=self._index_positions.__getitem__)
++
++            if best is None or len(bucket) < len(best):
++                best = bucket
++
++        return best
++
+     def __len__(self):
+         """
+         Count the total number of documents in this table.
+@@ -816,6 +1054,60 @@ class Table:
+ 
+         return next_id
+ 
++    def _insert_raw(self, doc_id: Any, document: dict) -> None:
++        """
++        Add a document directly to the stored table data and write it back.
++
++        Unlike ``_update_table`` this doesn't copy the whole table, which
++        keeps inserting into big tables fast.
++        """
++        key = str(doc_id)
++        try:
++            tables = self._storage.read()
++            if tables is None:
++                tables = {}
++
++            raw_table = tables.get(self.name)
++            created = raw_table is None
++            if raw_table is None:
++                raw_table = {}
++
++            if key in raw_table:
++                raise ValueError(f'Document with ID {key} already exists')
++
++            in_sync = bool(self._indexes) and self._indexes_in_sync(raw_table)
++
++            raw_table[key] = document
++            if created:
++                tables[self.name] = raw_table
++
++            try:
++                self._storage.write(tables)
++            except BaseException:
++                # Undo the change in case the storage handed us its live data
++                del raw_table[key]
++                if created:
++                    del tables[self.name]
++                raise
++        except BaseException:
++            self._next_id = None
++            self._bump_write_count()
++            raise
++
++        count = self._bump_write_count()
++
++        if in_sync:
++            # Keep the indexes in sync instead of rebuilding them
++            # Positions are 0..len-1 since the last rebuild (removals always
++            # trigger one), so the old length is past every other position
++            self._index_positions[key] = self._indexed_len
++            for index in self._indexes.values():
++                index.add(key, document)
++            self._indexed_len = len(raw_table)
++            self._indexed_count = count
++
++        self.clear_cache()
++
+     def _read_table(self) -> dict[str, Mapping]:
+         """
+         Read the table data from the underlying storage.
+@@ -899,6 +1191,10 @@ class Table:
+         except BaseException:
+             self._next_id = None
+             raise
++        finally:
++            # Documents may have been changed in place even if the write
++            # failed, so indexes must be rebuilt in any case
++            self._bump_write_count()
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()

@@ -1,0 +1,16 @@
+{
+ "steps": 9,
+ "calls": {
+  "Bash": 9
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\ntests/test_storages.py:188: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_storages.py::test_read_once - assert 4 == 3\nTraceback (most recent call last):\n  File \"/tmp/bench_t06.py\", line 2, in <module>\n    from tinydb imp"
+  }
+ ]
+}

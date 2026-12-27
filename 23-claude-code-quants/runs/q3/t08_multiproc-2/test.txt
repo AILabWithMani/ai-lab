@@ -1,0 +1,223 @@
+FFF.F.                                                                   [100%]
+=================================== FAILURES ===================================
+_______________________ test_many_processes_lose_nothing _______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-547/test_many_processes_lose_nothi0')
+
+    def test_many_processes_lose_nothing(tmp_path):
+        path = str(tmp_path / 'jobs.json')
+        db = TinyDB(path)
+        db.insert({'kind': 'counter', 'count': 0})
+        db.close()
+        ctx = mp.get_context('fork')
+        procs = [ctx.Process(target=worker, args=(path, w)) for w in range(WORKERS)]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(120)
+>           assert p.exitcode == 0
+E           AssertionError: assert 1 == 0
+E            +  where 1 = <ForkProcess name='ForkProcess-1' pid=4152010 parent=4152009 stopped exitcode=1>.exitcode
+
+hidden_t08_multiproc.py:37: AssertionError
+----------------------------- Captured stderr call -----------------------------
+Process ForkProcess-2:
+Traceback (most recent call last):
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/hidden_t08_multiproc.py", line 21, in worker
+    db.insert({'kind': 'job', 'worker': w, 'i': i})
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 176, in insert
+    self._update_table(updater)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 887, in _update_table
+    updater(table)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 167, in updater
+    raise ValueError(f'Document with ID {str(doc_id)} '
+ValueError: Document with ID 2 already exists
+Process ForkProcess-1:
+Traceback (most recent call last):
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/hidden_t08_multiproc.py", line 22, in worker
+    db.update(increment('count'), doc_ids=[1])
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 517, in update
+    self._update_table(updater)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 865, in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/storages.py", line 140, in read
+    return json.load(self._handle)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py", line 354, in raw_decode
+    obj, end = self.scan_once(s, idx)
+               ^^^^^^^^^^^^^^^^^^^^^^
+json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 96 (char 95)
+Process ForkProcess-4:
+Process ForkProcess-3:
+Traceback (most recent call last):
+--------------------------- Captured stderr teardown ---------------------------
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/hidden_t08_multiproc.py", line 22, in worker
+    db.update(increment('count'), doc_ids=[1])
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 517, in update
+    self._update_table(updater)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 865, in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/storages.py", line 140, in read
+    return json.load(self._handle)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py", line 354, in raw_decode
+    obj, end = self.scan_once(s, idx)
+               ^^^^^^^^^^^^^^^^^^^^^^
+json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 96 (char 95)
+Traceback (most recent call last):
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/hidden_t08_multiproc.py", line 22, in worker
+    db.update(increment('count'), doc_ids=[1])
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 517, in update
+    self._update_table(updater)
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/table.py", line 865, in _update_table
+    tables = self._storage.read()
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ailab23-q3-t08_multiproc-2-ycvtrldk/repo/tinydb/storages.py", line 140, in read
+    return json.load(self._handle)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py", line 338, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py", line 354, in raw_decode
+    obj, end = self.scan_once(s, idx)
+               ^^^^^^^^^^^^^^^^^^^^^^
+json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 96 (char 95)
+_______________________ test_ids_unique_between_handles ________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-547/test_ids_unique_between_handle0')
+
+    def test_ids_unique_between_handles(tmp_path):
+        path = str(tmp_path / 'db.json')
+        a, b = TinyDB(path), TinyDB(path)
+>       ids = [a.insert({'by': 'a'}), b.insert({'by': 'b'}), a.insert({'by': 'a'})]
+                                                             ^^^^^^^^^^^^^^^^^^^^^
+
+hidden_t08_multiproc.py:49: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tinydb/table.py:176: in insert
+    self._update_table(updater)
+tinydb/table.py:887: in _update_table
+    updater(table)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+table = {1: {'by': 'a'}, 2: {'by': 'b'}}
+
+    def updater(table: dict):
+        if doc_id in table:
+>           raise ValueError(f'Document with ID {str(doc_id)} '
+                             f'already exists')
+E           ValueError: Document with ID 2 already exists
+
+tinydb/table.py:167: ValueError
+_______________ test_search_not_stale_after_other_handle_writes ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-547/test_search_not_stale_after_ot0')
+
+    def test_search_not_stale_after_other_handle_writes(tmp_path):
+        path = str(tmp_path / 'db.json')
+        a, b = TinyDB(path), TinyDB(path)
+        a.insert({'n': 1})
+        assert len(a.search(Q.n == 1)) == 1          # cached in a
+        b.update({'n': 2})                            # same file size, same instant
+>       assert a.search(Q.n == 1) == []
+E       AssertionError: assert [{'n': 1}] == []
+E         
+E         Left contains one more item: {'n': 1}
+E         Use -v to get more diff
+
+hidden_t08_multiproc.py:67: AssertionError
+_____________________ test_killed_mid_save_never_corrupts ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-547/test_killed_mid_save_never_cor0')
+
+    def test_killed_mid_save_never_corrupts(tmp_path):
+        path = str(tmp_path / 'k.json')
+        ctx = mp.get_context('fork')
+        rnd = random.Random(7)
+        for k in range(30):
+            if os.path.exists(path):
+                os.remove(path)
+            db = TinyDB(path)
+            db.insert({'pad': '', 'i': -1})
+            db.close()
+            p = ctx.Process(target=_saver, args=(path,))
+            p.start()
+            time.sleep(rnd.uniform(0.05, 0.3))
+            os.kill(p.pid, signal.SIGKILL)
+            p.join()
+            with open(path) as f:
+>               data = json.load(f)                   # old or new data, never a broken file
+                       ^^^^^^^^^^^^
+
+hidden_t08_multiproc.py:123: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py:293: in load
+    return loads(fp.read(),
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0xfc31584bfe60>
+s = '{"_default": {"1": {"pad": "xxxxxxxxxx", "i": 22}}}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "i": 21}}}'
+_w = <built-in method match of re.Pattern object at 0xfc31584f0040>
+
+    def decode(self, s, _w=WHITESPACE.match):
+        """Return the Python representation of ``s`` (a ``str`` instance
+        containing a JSON document).
+    
+        """
+        obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+        end = _w(s, end).end()
+        if end != len(s):
+>           raise JSONDecodeError("Extra data", s, end)
+E           json.decoder.JSONDecodeError: Extra data: line 1 column 52 (char 51)
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py:341: JSONDecodeError
+=========================== short test summary info ============================
+FAILED hidden_t08_multiproc.py::test_many_processes_lose_nothing - AssertionE...
+FAILED hidden_t08_multiproc.py::test_ids_unique_between_handles - ValueError:...
+FAILED hidden_t08_multiproc.py::test_search_not_stale_after_other_handle_writes
+FAILED hidden_t08_multiproc.py::test_killed_mid_save_never_corrupts - json.de...

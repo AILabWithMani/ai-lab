@@ -1,0 +1,20 @@
+{
+ "arm": "q4big",
+ "task": "t10_index",
+ "trial": 1,
+ "passed": false,
+ "wall_s": 3600.1,
+ "timed_out": true,
+ "limit_s": 3600,
+ "model": "qwen4-35b-a3b",
+ "turns": null,
+ "steps": 434,
+ "tool_errors": 20,
+ "errors_by_tool": {
+  "Edit": 5,
+  "Bash": 15
+ },
+ "cost_usd": null,
+ "usage": null,
+ "agent_says_done": false
+}

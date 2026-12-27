@@ -1,0 +1,23 @@
+{
+ "steps": 78,
+ "calls": {
+  "Bash": 27,
+  "Read": 20,
+  "Edit": 31
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Edit": 1,
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 128\nAuthor identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  git config --global user.email \"you@example.com\"\n  git config --global user.name \"Your Name\"\n\nto set your account's default identity.\nOmit --global to set the identity only in this repository.\n\nfatal: unable to auto-detec"
+  }
+ ]
+}

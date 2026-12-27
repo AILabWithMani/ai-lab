@@ -1,0 +1,75 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..7e6df40 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -109,6 +109,13 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Cache of the table contents as a ``{document_id_class: document}``
++        # mapping, kept in sync with the storage by ``_update_table``. When it
++        # is set, updates can be applied to this copy instead of re-reading and
++        # re-converting the whole table from the storage on every write.
++        self._table_cache: Optional[dict[int, Mapping]] = None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -868,20 +875,28 @@ class Table:
+                 # The database is empty
+                 tables = {}
+ 
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
++            if self._table_cache is not None:
++                # We already know the current table contents, so we only need
++                # a shallow copy of the ID-to-document mapping to apply the
++                # update to. The documents themselves are shared with the
++                # storage's data, so in-place document updates (e.g. by
++                # ``Table.update``) keep working as before.
++                table = dict(self._table_cache)
++            else:
++                try:
++                    raw_table = tables[self.name]
++                except KeyError:
++                    # The table does not exist yet, so it is empty
++                    raw_table = {}
++
++                # Convert the document IDs to the document ID class.
++                # This is required as the rest of TinyDB expects the document IDs
++                # to be an instance of ``self.document_id_class`` but the storage
++                # might convert dict keys to strings.
++                table = {
++                    self.document_id_class(doc_id): doc
++                    for doc_id, doc in raw_table.items()
++                }
+ 
+             # Perform the table update operation
+             updater(table)
+@@ -896,6 +911,13 @@ class Table:
+ 
+             # Write the newly updated data back to the storage
+             self._storage.write(tables)
++
++            # Remember the table contents so that the next update can work on
++            # a copy of them instead of reading and converting them again.
++            # Only do this once the write succeeded: if it failed (e.g. because
++            # a document is not serializable), the storage still holds the old
++            # data, which ``self._table_cache`` must not contradict.
++            self._table_cache = table
+         except BaseException:
+             self._next_id = None
+             raise

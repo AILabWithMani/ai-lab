@@ -1,0 +1,19 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..ffb2af4 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -206,6 +206,14 @@ class Table:
+                     # skip the rest of the current loop
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
++
++                    # Reset the cached next ID if this explicit ID is at or
++                    # above it, so a subsequent auto insert derives a fresh
++                    # ID from the table contents instead of re-using one of
++                    # these IDs (same rationale as Table.insert).
++                    if self._next_id is not None and doc_id >= self._next_id:
++                        self._next_id = None
++
+                     table[doc_id] = dict(document)
+                     continue
+ 

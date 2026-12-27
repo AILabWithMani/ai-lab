@@ -1,0 +1,39 @@
+diff --git a/README.md b/README.md
+index 084dc3a..7502d4d 100644
+--- a/README.md
++++ b/README.md
+@@ -3,4 +3,5 @@
+ A tiny shop: prices, a cart, stock levels and a command line.
+ 
+     python -m tinyshop.cli total apple=3 bread=1
++    python -m tinyshop.cli total --currency EUR apple=3 bread=1
+     python -m pytest -q
+diff --git a/tinyshop/cli.py b/tinyshop/cli.py
+index ef545d3..0884e2a 100644
+--- a/tinyshop/cli.py
++++ b/tinyshop/cli.py
+@@ -3,6 +3,8 @@ import argparse
+ 
+ from .cart import Cart
+ 
++CURRENCIES = {"USD": ("$", 1.0), "EUR": ("€", 0.92), "GBP": ("£", 0.79)}
++
+ 
+ def parse_items(pairs):
+     cart = Cart()
+@@ -17,10 +19,14 @@ def main(argv=None):
+     sub = p.add_subparsers(dest="cmd", required=True)
+     t = sub.add_parser("total", help="print the cart total")
+     t.add_argument("items", nargs="+", help="item=qty")
++    t.add_argument("--currency", choices=["USD", "EUR", "GBP"], default="USD",
++                   help="currency to print the total in (default: USD)")
+     args = p.parse_args(argv)
+     cart = parse_items(args.items)
+     if args.cmd == "total":
+-        print(f"${cart.total():.2f}")
++        total = cart.total()
++        symbol, rate = CURRENCIES[args.currency]
++        print(f"{symbol}{round(total * rate, 2):.2f}")
+ 
+ 
+ if __name__ == "__main__":

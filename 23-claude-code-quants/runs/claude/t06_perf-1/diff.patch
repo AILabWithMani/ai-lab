@@ -1,0 +1,129 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..d744e30 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -109,6 +109,14 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # The raw table dict this instance last wrote to storage. While the
++        # storage keeps handing back this very object (e.g. MemoryStorage or
++        # CachingMiddleware), its keys are known to be ``str(doc_id)`` of
++        # ``document_id_class`` IDs, which lets ``insert`` skip the O(n)
++        # rebuild done by ``_update_table``.
++        self._canonical_table: Optional[dict] = None
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -161,6 +169,32 @@ class Table:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+ 
++        # Fast path: append directly to the raw table if it is the one we
++        # wrote last, avoiding a full-table conversion on every insert
++        try:
++            tables = self._storage.read()
++            if tables is None:
++                tables = {}
++            raw_table = tables.get(self.name)
++
++            if (type(doc_id) is self.document_id_class
++                    and raw_table is not None
++                    and raw_table is self._canonical_table):
++                key = str(doc_id)
++                if key in raw_table:
++                    raise ValueError(f'Document with ID {key} '
++                                     f'already exists')
++
++                raw_table[key] = dict(document)
++                self._storage.write(tables)
++                self.clear_cache()
++
++                return doc_id
++        except BaseException:
++            # Same as ``_update_table``: don't keep a stale ID counter
++            self._next_id = None
++            raise
++
+         # Now, we update the table and add the document
+         def updater(table: dict):
+             if doc_id in table:
+@@ -172,8 +206,9 @@ class Table:
+             # implemented the ``Mapping`` interface
+             table[doc_id] = dict(document)
+ 
+-        # See below for details on ``Table._update``
+-        self._update_table(updater)
++        # See below for details on ``Table._update``. Reuse the data read
++        # above instead of reading the storage a second time.
++        self._update_table(updater, tables)
+ 
+         return doc_id
+ 
+@@ -776,8 +811,9 @@ class Table:
+         :returns: an iterator over all documents.
+         """
+ 
+-        # Iterate all documents and their IDs
+-        for doc_id, doc in self._read_table().items():
++        # Iterate all documents and their IDs. Iterate over a snapshot, as
++        # ``insert`` may add to the underlying dict in place.
++        for doc_id, doc in list(self._read_table().items()):
+             # Convert documents to the document class
+             yield self.document_class(doc, self.document_id_class(doc_id))
+ 
+@@ -841,7 +877,11 @@ class Table:
+ 
+         return table
+ 
+-    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
++    def _update_table(
++        self,
++        updater: Callable[[dict[int, Mapping]], None],
++        tables: Optional[dict] = None
++    ):
+         """
+         Perform a table update operation.
+ 
+@@ -853,6 +893,9 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        :param updater: the function modifying the converted table in place
++        :param tables: the database data if the caller already read it
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -862,7 +905,8 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
++            if tables is None:
++                tables = self._storage.read()
+ 
+             if tables is None:
+                 # The database is empty
+@@ -889,15 +933,18 @@ class Table:
+             # Convert the document IDs back to strings.
+             # This is required as some storages (most notably the JSON file
+             # format) don't support IDs other than strings.
+-            tables[self.name] = {
++            new_table = {
+                 str(doc_id): doc
+                 for doc_id, doc in table.items()
+             }
++            tables[self.name] = new_table
+ 
+             # Write the newly updated data back to the storage
+             self._storage.write(tables)
++            self._canonical_table = new_table
+         except BaseException:
+             self._next_id = None
++            self._canonical_table = None
+             raise
+ 
+         # Clear the query cache, as the table contents have changed

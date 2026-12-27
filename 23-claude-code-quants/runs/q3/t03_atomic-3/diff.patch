@@ -1,0 +1,141 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..5efda43 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -5,7 +5,8 @@ import pytest
+ 
+ from tinydb import TinyDB, where, Query
+ from tinydb.middlewares import Middleware, CachingMiddleware
+-from tinydb.storages import MemoryStorage, JSONStorage
++from tinydb.operations import increment
++from tinydb.storages import MemoryStorage, JSONStorage, Storage
+ from tinydb.table import Document
+ 
+ 
+@@ -981,3 +982,85 @@ def test_lambda_query():
+     query.is_cacheable = lambda: False
+     assert db.search(query) == [{'foo': 'bar'}]
+     assert not db._query_cache
++
++
++def make_users(db: TinyDB):
++    """Three active users, one of which has no ``visits`` field yet."""
++    db.insert({'name': 'a', 'active': True, 'visits': 1})
++    db.insert({'name': 'b', 'active': True})
++    db.insert({'name': 'c', 'active': True, 'visits': 5})
++
++
++def test_failed_bulk_update_leaves_data_untouched(tmp_path):
++    # A storages that hands out its live state on read (CachingMiddleware,
++    # MemoryStorage, ...) would see partially applied updates as soon as the
++    # updater starts mutating documents, so an exception in the middle of a
++    # bulk update used to leave the database half-updated.
++    db = TinyDB(tmp_path / 'test.db', storage=CachingMiddleware(JSONStorage))
++
++    make_users(db)
++    before = db.all()
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert db.all() == before
++
++
++def test_failed_bulk_update_not_double_counted_on_retry(tmp_path):
++    # The user-visible symptom of the above: repairing the data and running
++    # the update again must not apply it a second time to the documents that
++    # already succeeded in the failed run.
++    db = TinyDB(tmp_path / 'test.db', storage=CachingMiddleware(JSONStorage))
++
++    make_users(db)
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    db.update({'visits': 0}, where('name') == 'b')
++    db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert {d['name']: d['visits'] for d in db.all()} == \
++        {'a': 2, 'b': 1, 'c': 6}
++
++
++def test_failed_bulk_update_leaves_data_untouched_every_storage(tmp_path):
++    # The rollback guarantee must not depend on the storage: a custom storage
++    # that returns its own live object from ``read()`` is exposed just like
++    # CachingMiddleware and MemoryStorage are.
++    class LiveStorage(Storage):
++        def __init__(self):
++            self.memory = None
++
++        def read(self):
++            return self.memory
++
++        def write(self, data):
++            self.memory = data
++
++    for storage in (MemoryStorage, LiveStorage):
++        db = TinyDB(storage=storage)
++        make_users(db)
++        before = db.all()
++
++        with pytest.raises(KeyError):
++            db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++        assert db.all() == before, storage.__name__
++
++
++def test_failed_bulk_update_leaves_nested_data_untouched():
++    # The updater must not be able to reach into nested containers of the
++    # stored documents either.
++    db = TinyDB(storage=MemoryStorage)
++    db.insert({'name': 'a', 'tags': ['x']})
++
++    def transform(doc):
++        doc['tags'].append('y')
++        raise RuntimeError('boom')
++
++    with pytest.raises(RuntimeError):
++        db.update(transform)
++
++    assert db.all() == [{'name': 'a', 'tags': ['x']}]
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..fa0b52a 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,6 +4,7 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from copy import deepcopy
+ from typing import (
+     Any,
+     NoReturn,
+@@ -853,6 +854,16 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The update is atomic: the data handed to ``updater`` is a private copy
++        of what the storage reported, and it only reaches the storage once
++        ``updater`` has run to completion. A storage that hands out its live
++        state on read (``MemoryStorage``, ``CachingMiddleware``, ...) would
++        otherwise see partially applied updates as soon as ``updater`` starts
++        mutating documents, so an exception in the middle of a bulk update
++        would leave the database in a half-updated state - and a retry would
++        then apply the update a second time to the documents that already
++        succeeded.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -868,6 +879,11 @@ class Table:
+                 # The database is empty
+                 tables = {}
+ 
++            # Work on a private copy of the stored data. ``read()`` may return
++            # the storage's own live object, so mutating it in place would be
++            # visible to the storage even when this method never gets to write.
++            tables = deepcopy(tables)
++
+             try:
+                 raw_table = tables[self.name]
+             except KeyError:

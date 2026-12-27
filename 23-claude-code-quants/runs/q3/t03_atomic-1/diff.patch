@@ -1,0 +1,203 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..729dd40 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -5,6 +5,7 @@ import pytest
+ 
+ from tinydb import TinyDB, where, Query
+ from tinydb.middlewares import Middleware, CachingMiddleware
++from tinydb.operations import increment, set as set_
+ from tinydb.storages import MemoryStorage, JSONStorage
+ from tinydb.table import Document
+ 
+@@ -981,3 +982,130 @@ def test_lambda_query():
+     query.is_cacheable = lambda: False
+     assert db.search(query) == [{'foo': 'bar'}]
+     assert not db._query_cache
++
++
++def _make_atomic_db(tmp_path, kind: str) -> TinyDB:
++    """Create a database for the atomicity tests, covering every storage setup."""
++    if kind == 'json':
++        return TinyDB(tmp_path / 'atomic.db', storage=JSONStorage)
++    if kind == 'memory':
++        return TinyDB(storage=MemoryStorage)
++    if kind == 'caching-json':
++        return TinyDB(
++            tmp_path / 'atomic.db',
++            storage=CachingMiddleware(JSONStorage),
++        )
++    if kind == 'caching-memory':
++        return TinyDB(storage=CachingMiddleware(MemoryStorage))
++
++    raise ValueError(f'unknown storage kind: {kind}')
++
++
++def _snapshot(db: TinyDB):
++    """Read the data as the application would see it, middleware included."""
++    return db.storage.read()
++
++
++@pytest.fixture(params=['json', 'memory', 'caching-json', 'caching-memory'])
++def atomic_db(request, tmp_path):
++    return _make_atomic_db(tmp_path, request.param)
++
++
++def test_failed_update_leaves_data_untouched(atomic_db: TinyDB):
++    # A bulk update that raises partway through must not keep the changes it
++    # already applied. ``increment('visits')`` hits a document without the
++    # field, so the documents before it in iteration order would otherwise
++    # stay incremented.
++    atomic_db.insert_multiple([
++        {'active': True, 'visits': 0},
++        {'active': True, 'visits': 1},
++        {'active': False, 'visits': 5},
++        {'active': True},  # no visits field -> KeyError
++    ])
++
++    before = _snapshot(atomic_db)
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert _snapshot(atomic_db) == before
++
++
++def test_failed_update_then_successful_update_is_not_double_counted(atomic_db: TinyDB):
++    # The reported scenario: the update crashes, the missing field is added and
++    # the update runs again. Every visit count must be exactly one higher than
++    # it started out -- not two.
++    atomic_db.insert_multiple([
++        {'active': True, 'visits': 0},
++        {'active': True, 'visits': 1},
++        {'active': False, 'visits': 5},
++        {'active': True},
++    ])
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    # Fill in the field that made the update fail
++    atomic_db.update(set_('visits', 0), doc_ids=[4])
++
++    assert sorted(atomic_db.update(increment('visits'), where('active') == True)) == [1, 2, 4]  # noqa: E712
++
++    stored = _snapshot(atomic_db)[atomic_db.default_table_name]
++    visits = {int(doc_id): doc['visits'] for doc_id, doc in stored.items()}
++    assert visits == {1: 1, 2: 2, 3: 5, 4: 1}
++
++
++def test_failed_update_leaves_middleware_cache_untouched(atomic_db: TinyDB):
++    # ``CachingMiddleware.read()`` hands out its live cache and only flushes to
++    # disk after a while, so a partially updated table could survive in the
++    # cache while the backing file still holds the old contents. Neither may
++    # change when the update raises.
++    atomic_db.insert_multiple([
++        {'active': True, 'visits': 0},
++        {'active': True},
++    ])
++
++    before = _snapshot(atomic_db)
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('visits'), where('active') == True)  # noqa: E712
++
++    assert _snapshot(atomic_db) == before
++
++    storage = atomic_db.storage
++    if isinstance(storage, CachingMiddleware):
++        # The cache still holds exactly what it held before the failed update
++        assert storage.cache == before
++
++
++def test_failed_update_does_not_leak_mutated_documents(atomic_db: TinyDB):
++    # Storages may hand out their data by reference (``MemoryStorage.read()``
++    # returns its internal dict), so mutating a document in place would corrupt
++    # the storage even without a write call. Documents must be private copies.
++    atomic_db.insert({'visits': 1})
++
++    before = _snapshot(atomic_db)
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('missing'), where('visits') == 1)
++
++    assert _snapshot(atomic_db) == before
++
++
++def test_successful_update_still_writes_back(atomic_db: TinyDB):
++    # The atomicity guarantee must not break the happy path.
++    atomic_db.insert_multiple([{'visits': 0}, {'visits': 3}])
++
++    assert sorted(atomic_db.update(increment('visits'), where('visits') >= 0)) == [1, 2]
++    assert sorted(doc['visits'] for doc in atomic_db.all()) == [1, 4]
++
++
++def test_failed_update_resets_next_id(atomic_db: TinyDB):
++    # A failing update must not leave the ID counter out of sync (see #657).
++    atomic_db.insert({'a': 1})
++
++    with pytest.raises(KeyError):
++        atomic_db.update(increment('missing'), where('a') == 1)
++
++    assert atomic_db._next_id is None
++    assert atomic_db.insert({'b': 2}) == 2
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..f851ff6 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,6 +4,7 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from copy import deepcopy
+ from typing import (
+     Any,
+     NoReturn,
+@@ -853,6 +854,26 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        This operation is atomic: the updater runs on a private copy of the
++        table data and the result is only handed to the storage once the
++        updater completed without raising. If it raises -- for example when an
++        update operation hits a document that lacks the field it operates on
++        (``increment('visits')`` raising ``KeyError: 'visits'``) -- the stored
++        data is left exactly as it was, no matter which storage or middleware
++        is in use.
++
++        The copy is required because storages are free to hand out their live
++        data by reference (``MemoryStorage.read()`` returns its internal dict,
++        ``CachingMiddleware.read()`` returns its cache). Mutating that data in
++        place would corrupt the storage even though no write happened yet, and
++        -- with a middleware -- a partially updated table could linger in the
++        cache while the backing file still holds the old contents.
++
++        Note: this makes every write operation copy the table's documents.
++        That is negligible next to the read-modify-write cycle TinyDB already
++        performs for each operation, but it does mean documents are no longer
++        shared with the storage between operations.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -878,12 +899,18 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            #
++            # The documents are copied so that the updater works on private
++            # data: only a successful run reaches the storage below, and a
++            # failing one leaves the storage -- including any middleware cache
++            # holding the same objects -- untouched.
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): deepcopy(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 
+-            # Perform the table update operation
++            # Perform the table update operation. Anything raised here means
++            # the copy is discarded and nothing is written back.
+             updater(table)
+ 
+             # Convert the document IDs back to strings.

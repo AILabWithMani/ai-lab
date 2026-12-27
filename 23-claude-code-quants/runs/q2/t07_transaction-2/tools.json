@@ -1,0 +1,19 @@
+{
+ "steps": 49,
+ "calls": {
+  "Bash": 12,
+  "Read": 19,
+  "Write": 2,
+  "Edit": 16
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Edit": 1
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>String to replace not found in file.\nString:         tx = self._tx_state.tx\n        if tx is not None:\n            # If the table is currently opened, we need to forget the table class\n            # instance. On rollback ``_restore_table`` puts it back.\n            table = self._tabl"
+  }
+ ]
+}

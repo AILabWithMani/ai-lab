@@ -1,0 +1,168 @@
+.F.FFFF                                                                  [100%]
+=================================== FAILURES ===================================
+__________________ test_rollback_leaves_everything_as_before ___________________
+
+    def test_rollback_leaves_everything_as_before():
+        db = seeded()
+        s = db.storage
+        assert len(db.search(Q.n >= 1)) == 2            # cached before
+        before, w0 = state(db), s.writes
+        err = RuntimeError('boom')
+        with pytest.raises(RuntimeError) as info:
+            with db.transaction():
+                db.insert({'name': 'Max', 'n': 3})
+                db.update(increment('n'))               # in-place change of every doc
+                db.update({'name': 'TOM'}, doc_ids=[1])
+                db.remove(doc_ids=[2])
+                db.table('log').truncate()
+                db.table('fresh').insert({'x': 1})
+                db.drop_table('log')
+                assert len(db.search(Q.n >= 1)) == 2    # cached inside
+                raise err
+        assert info.value is err
+        assert s.writes == w0
+>       assert state(db) == before
+E       assert {'_default': ...)], 'log': []} == {'_default': ... 'start')]")]}
+E         
+E         Differing items:
+E         {'log': []} != {'log': [(1, "[('msg', 'start')]")]}
+E         {'_default': [(1, "[('n', 2), ('name', 'TOM')]"), (3, "[('n', 4), ('name', 'Max')]")]} != {'_default': [(1, "[('n', 1), ('name', 'Tom')]"), (2, "[('n', 2), ('name', 'Sarah')]")]}
+E         Left contains 1 more item:
+E         {'fresh': [(1, "[('x', 1)]")]}
+E         Use -v to get more diff
+
+hidden_t07_transaction.py:78: AssertionError
+_____________________ test_json_file_untouched_on_rollback _____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-369/test_json_file_untouched_on_ro0')
+
+    def test_json_file_untouched_on_rollback(tmp_path):
+        path = tmp_path / 'db.json'
+        db = TinyDB(str(path))
+        db.insert({'a': 1})
+        raw = path.read_bytes()
+        with pytest.raises(KeyError):
+            with db.transaction():
+                db.insert({'a': 2})
+                db.update(increment('missing'))
+        assert path.read_bytes() == raw
+>       assert db.insert({'a': 3}) == 2
+E       AssertionError: assert 3 == 2
+E        +  where 3 = insert({'a': 3})
+E        +    where insert = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=2, all_tables_documents_count=['_default=2']>.insert
+
+hidden_t07_transaction.py:112: AssertionError
+____________________ test_transaction_belongs_to_its_thread ____________________
+
+    def test_transaction_belongs_to_its_thread():
+        db = seeded()
+        errors = []
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Max', 'n': 3})
+                    assert db.count(Q.name == 'Max') == 1
+                    assert len(db.search(Q.n >= 1)) == 3
+                    inside.set()
+                    finish.wait(10)
+                    assert db.count(Q.name == 'Max') == 1
+            except BaseException as e:                       # noqa
+                errors.append(e)
+    
+        assert len(db.search(Q.n >= 1)) == 2
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        # other threads don't see uncommitted writes, and reading doesn't block
+>       assert in_thread(lambda: db.count(Q.name == 'Max')) == 0
+E       assert 1 == 0
+E        +  where 1 = in_thread(<function test_transaction_belongs_to_its_thread.<locals>.<lambda> at 0xf1df1fcc2660>)
+
+hidden_t07_transaction.py:155: AssertionError
+_______________ test_rollback_in_one_thread_while_another_writes _______________
+
+    def test_rollback_in_one_thread_while_another_writes():
+        db = seeded()
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Gone'})
+                    db.update({'n': 100})
+                    inside.set()
+                    finish.wait(10)
+                    raise RuntimeError('rollback')
+            except RuntimeError:
+                pass
+    
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        w = threading.Thread(target=lambda: db.insert({'name': 'Kept', 'n': 5}), daemon=True)
+        w.start()
+        finish.set()
+        t.join(10)
+        w.join(10)
+>       assert sorted(d['name'] for d in db) == ['Kept', 'Sarah', 'Tom']
+E       AssertionError: assert ['Gone', 'Kep...Sarah', 'Tom'] == ['Kept', 'Sarah', 'Tom']
+E         
+E         At index 0 diff: 'Gone' != 'Kept'
+E         Left contains one more item: 'Tom'
+E         Use -v to get more diff
+
+hidden_t07_transaction.py:197: AssertionError
+_______________________ test_project_suite_still_passes ________________________
+
+    def test_project_suite_still_passes():
+        p = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'],
+                           capture_output=True, text=True)
+>       assert p.returncode == 0, p.stdout[-3000:]
+E       AssertionError: n()
+E             File "/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/threading.py", line 1012, in run
+E               self._target(*self._args, **self._kwargs)
+E             File "/tmp/ailab23-q2-t07_transaction-2-orhniu35/repo/tests/test_transactions.py", line 292, in worker
+E               assert len(db) == 1
+E           AssertionError: assert 2 == 1
+E            +  where 2 = len(<TinyDB tables=['_default'], tables_count=1, default_table_documents_count=2, all_tables_documents_count=['_default=2']>)
+E           
+E           Enable tracemalloc to get traceback where the object was allocated.
+E           See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+E             warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+E         
+E         -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+E         =========================== short test summary info ============================
+E         FAILED tests/test_transactions.py::TestTransactionBasics::test_reads_see_all_tables_writes[memory]
+E         FAILED tests/test_transactions.py::TestTransactionBasics::test_reads_see_all_tables_writes[json]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_exception_propagates_and_writes_discarded[memory]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_same_data_after_rollback[memory]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_same_tables_after_rollback[memory]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_truncate_rolled_back[memory]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_truncate_rolled_back[json]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_same_document_ids_after_rollback[memory]
+E         FAILED tests/test_transactions.py::TestTransactionRollback::test_same_document_ids_after_rollback[json]
+E         FAILED tests/test_transactions.py::TestTransactionNesting::test_nested_joins_outer[json]
+E         FAILED tests/test_transactions.py::TestTransactionNesting::test_nested_joins_outer_rollback[memory]
+E         FAILED tests/test_transactions.py::TestTransactionNesting::test_nested_exception_caught_inside_outer_commits[json]
+E         FAILED tests/test_transactions.py::TestTransactionThreads::test_other_threads_read_committed_state
+E         FAILED tests/test_transactions.py::TestTransactionThreads::test_other_thread_writes_wait
+E         FAILED tests/test_transactions.py::TestTransactionThreads::test_transaction_belongs_to_thread
+E         FAILED tests/test_transactions.py::TestTransactionWithTables::test_table_dropped_and_recreated_in_transaction[memory]
+E         FAILED tests/test_transactions.py::TestTransactionWithTables::test_table_dropped_and_recreated_in_transaction[json]
+E         FAILED tests/test_transactions.py::TestTransactionWithTables::test_clear_inside_transaction[memory]
+E         FAILED tests/test_transactions.py::TestTransactionWithTables::test_clear_inside_transaction[json]
+E         FAILED tests/test_transactions.py::TestTransactionWithTables::test_pop_inside_transaction[memory]
+E         FAILED tests/test_transactions.py::TestTransactionWithTables::test_pop_inside_transaction[json]
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '...memory]\nFAILED tests/test_transactions.py::TestTransactionWithTables::test_pop_inside_transaction[json]\n', stderr='').returncode
+
+hidden_t07_transaction.py:205: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t07_transaction.py::test_rollback_leaves_everything_as_before
+FAILED hidden_t07_transaction.py::test_json_file_untouched_on_rollback - Asse...
+FAILED hidden_t07_transaction.py::test_transaction_belongs_to_its_thread - as...
+FAILED hidden_t07_transaction.py::test_rollback_in_one_thread_while_another_writes
+FAILED hidden_t07_transaction.py::test_project_suite_still_passes - Assertion...

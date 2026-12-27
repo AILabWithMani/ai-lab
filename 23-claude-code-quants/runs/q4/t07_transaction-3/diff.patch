@@ -1,0 +1,312 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..8364275 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,7 +2,11 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import copy
++import threading
+ from collections.abc import Iterator
++from contextlib import contextmanager
++from typing import Optional, Union
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -14,6 +18,39 @@ from .utils import with_typehint
+ TableBase: type[Table] = with_typehint(Table)
+ 
+ 
++class _Transaction:
++    """
++    Bookkeeping for a single (outermost) transaction.
++
++    A transaction owns an isolated working copy of the database contents.
++    All reads by the owning thread are served from this copy, all writes go
++    into it, and only when the block exits without an exception is the copy
++    written to the real storage in a single ``storage.write()`` call.
++
++    The transaction object holds no reference back to its TinyDB instance;
++    the context manager that created it handles commit/rollback.
++    """
++
++    def __init__(self, data: Optional[dict[str, dict]]):
++        # Isolated working copy of the storage contents (deep-copied so
++        # storages that share their data by reference, like MemoryStorage,
++        # are properly isolated). ``None`` marks an uninitialized database.
++        self.data: Optional[dict[str, dict]] = (
++            None if data is None else copy.deepcopy(data)
++        )
++
++    def read(self) -> Optional[dict[str, dict]]:
++        """
++        Read the transaction's working copy.
++
++        The returned object is handed out directly: writes made through the
++        transaction must be visible to subsequent reads (read-your-own-writes),
++        and a rollback simply discards this copy instead of needing to undo
++        individual changes.
++        """
++        return self.data
++
++
+ class TinyDB(TableBase):
+     """
+     The main class of TinyDB.
+@@ -97,6 +134,28 @@ class TinyDB(TableBase):
+         self._opened = True
+         self._tables: dict[str, Table] = {}
+ 
++        # Transaction support -------------------------------------------------
++        # A transaction belongs to the thread that opened it. The owning
++        # thread reads/writes a working copy of the database; other threads
++        # keep seeing (and reading) the committed state. While a transaction
++        # is open, writes from other threads wait until it commits or rolls
++        # back.
++        self._tx_lock = threading.Lock()
++
++        # Guards ``_tx_owner`` / ``_tx_depth`` bookkeeping only; held very
++        # briefly and never while doing storage I/O.
++        self._tx_state_lock = threading.Lock()
++
++        # The thread currently owning the open transaction (or None) and how
++        # many ``transaction()`` context managers it has entered without
++        # leaving yet.
++        self._tx_owner: Optional[threading.Thread] = None
++        self._tx_depth = 0
++
++        # Set while a transaction is active on *this* thread. The storage
++        # proxy checks this to route reads/writes through the working copy.
++        self._tx_local = threading.local()
++
+     def __repr__(self):
+ 
+         args = [
+@@ -211,6 +270,186 @@ class TinyDB(TableBase):
+         """
+         return self._storage
+ 
++    # Transactions ------------------------------------------------------------
++
++    def _tx_storage(self) -> Storage:
++        """
++        Return the storage object that table instances should use.
++
++        Outside of a transaction this is the real storage. Inside a
++        transaction on the owning thread it is a proxy that routes reads and
++        writes through the transaction's working copy, so no change reaches
++        the real storage until commit time.
++        """
++        tx = getattr(self._tx_local, 'transaction', None)
++        if tx is not None:
++            return _TransactionStorageProxy(self, tx)
++        return self._storage
++
++    def _tx_commit(self, tx: _Transaction) -> None:
++        """
++        Write the transaction's working copy to the storage.
++
++        Called with ``_tx_lock`` held by the owning thread. The whole database
++        (all tables) is written with a single storage write call.
++        """
++        if tx.data is not None:
++            self._storage.write(tx.data)
++
++    def _tx_release(self, owner: threading.Thread) -> None:
++        """
++        Mark the transaction as finished and wake up waiting threads.
++
++        Called with ``_tx_lock`` held by the owning thread, after the commit
++        or rollback has been performed.
++        """
++        assert self._tx_owner is owner
++        self._tx_owner = None
++        self._tx_depth = 0
++        self._tx_local.transaction = None
++        # Wake up all writers that were waiting for this transaction to end
++        self._tx_lock.notify_all()
++
++    @contextmanager
++    def transaction(self):
++        """
++        Group multiple write operations into a single transaction.
++
++        Use as a context manager::
++
++            with db.transaction():
++                db.insert({'foo': 'bar'})
++                db.table('other').insert({'baz': 1})
++
++        Inside the block, every read (``search``, ``get``, ``all``, ``len``,
++        ``count``, ``contains``, ``tables``, ...) sees the writes made by the
++        block itself, but nothing reaches the storage until the block ends.
++        On a successful exit, all changes across all tables are written to the
++        storage with a single write operation.
++
++        If the block raises an exception, nothing is written and the exception
++        propagates. Afterwards the database behaves exactly as if the block had
++        never run: same data, same tables (including after ``drop_table`` or
++        ``truncate`` inside the block), same search results, and later inserts
++        get the same document IDs they would have got.
++
++        A ``transaction()`` nested inside another one simply joins the outer
++        transaction: it adds no extra commit point of its own.
++
++        Transactions are thread-local: a transaction belongs to the thread
++        that opened it. Other threads don't see its uncommitted writes and can
++        keep reading the committed state while it is open, but their write
++        operations wait until the transaction has committed or rolled back.
++        """
++
++        # Fast path for the common single-threaded case
++        if self._tx_owner is None:
++            with self._tx_lock:
++                owner = threading.current_thread()
++                tx = _Transaction(self._storage.read())
++
++                # Snapshot everything that a rollback needs to restore, so
++                # the database returns to exactly its pre-transaction state.
++                saved_next_ids = {
++                    name: table._next_id for name, table in self._tables.items()
++                }
++                saved_caches = {
++                    name: copy.copy(table._query_cache)
++                    for name, table in self._tables.items()
++                }
++                saved_tables = dict(self._tables)
++
++                self._tx_owner = owner
++                self._tx_depth = 1
++                self._tx_local.transaction = tx
++
++            try:
++                yield
++            except BaseException:
++                with self._tx_lock:
++                    # Roll back: discard the working copy (the storage was
++                    # never touched) and restore the cached state.
++                    self._tables.clear()
++                    self._tables.update(saved_tables)
++                    for name, table in self._tables.items():
++                        table._next_id = saved_next_ids.get(name)
++                        try:
++                            table._query_cache.clear()
++                            table._query_cache.update(saved_caches.get(name, {}))
++                        except Exception:  # pragma: no cover - defensive
++                            pass
++                    self._tx_release(owner)
++                raise
++            else:
++                with self._tx_lock:
++                    # Commit: a single storage write for all tables.
++                    self._tx_commit(tx)
++                    self._tx_release(owner)
++
++                # The committed data is now the source of truth; drop stale
++                # caches so later reads (possibly from other threads) pick it
++                # up. This happens outside the lock: worst case another thread
++                # re-derives an identical cache entry in the meantime.
++                for table in self._tables.values():
++                    table.clear_cache()
++            return
++
++        # A transaction is already open. If we own it, join it; otherwise wait
++        # until its owner commits or rolls back before opening our own.
++        with self._tx_lock:
++            while self._tx_owner is not None:
++                self._tx_lock.wait()
++
++            if self._tx_owner is threading.current_thread():
++                # Nested transaction: just join the outer one. It will commit
++                # or roll back as a whole when the outermost block exits.
++                self._tx_depth += 1
++                try:
++                    yield
++                finally:
++                    with self._tx_lock:
++                        self._tx_depth -= 1
++                return
++
++            owner = threading.current_thread()
++            tx = _Transaction(self._storage.read())
++
++            saved_next_ids = {
++                name: table._next_id for name, table in self._tables.items()
++            }
++            saved_caches = {
++                name: copy.copy(table._query_cache)
++                for name, table in self._tables.items()
++            }
++            saved_tables = dict(self._tables)
++
++            self._tx_owner = owner
++            self._tx_depth = 1
++            self._tx_local.transaction = tx
++
++        try:
++            yield
++        except BaseException:
++            with self._tx_lock:
++                self._tables.clear()
++                self._tables.update(saved_tables)
++                for name, table in self._tables.items():
++                    table._next_id = saved_next_ids.get(name)
++                    try:
++                        table._query_cache.clear()
++                        table._query_cache.update(saved_caches.get(name, {}))
++                    except Exception:  # pragma: no cover - defensive
++                        pass
++                self._tx_release(owner)
++            raise
++        else:
++            with self._tx_lock:
++                self._tx_commit(tx)
++                self._tx_release(owner)
++
++            for table in self._tables.values():
++                table.clear_cache()
++
+     def close(self) -> None:
+         """
+         Close the database.
+@@ -272,3 +511,38 @@ class TinyDB(TableBase):
+         Return an iterator for the default table's documents.
+         """
+         return iter(self.table(self.default_table_name))
++
++
++class _TransactionStorageProxy:
++    """
++    A :class:`~tinydb.storages.Storage` facade over a transaction's working
++    copy.
++
++    Table instances created while a transaction is open use this proxy as
++    their storage, so all of their reads and writes are routed through the
++    transaction instead of the real storage. The proxy deliberately exposes
++    only ``read``/``write``; if a table implementation needs more of the
++    storage API it will raise ``AttributeError``, which is the safe outcome:
++    better a loud failure than silently bypassing the transaction.
++    """
++
++    def __init__(self, db: TinyDB, tx: _Transaction):
++        self._db = db
++        self._tx = tx
++
++    def read(self) -> Optional[dict[str, dict]]:
++        # Serve reads from the working copy (read-your-own-writes). ``None``
++        # means "uninitialized database", which mirrors what storages return
++        # for an empty file.
++        return self._tx.read()
++
++    def write(self, data: dict[str, dict]) -> None:
++        # Buffer writes into the working copy. Nothing reaches the real
++        # storage until the transaction commits. The written object is kept
++        # by reference (no copy): within a transaction all writers are on the
++        # owning thread and operate on this same working copy, so keeping the
++        # latest write as-is preserves read-your-own-writes semantics.
++        self._tx.data = data
++
++    def __getattr__(self, name):
++        return getattr(self._db._storage, name)
+\ No newline at end of file

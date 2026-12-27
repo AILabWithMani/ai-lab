@@ -1,0 +1,868 @@
+diff --git a/tinydb/index.py b/tinydb/index.py
+new file mode 100644
+index 0000000..a1ccc26
+--- /dev/null
++++ b/tinydb/index.py
+@@ -0,0 +1,266 @@
++"""
++Contains :class:`~tinydb.index.Index`, the data structure backing TinyDB's
++optional table indexes.
++
++An index maps the value of a document field (or of a nested path like
++``('address', 'city')``) to the IDs of all documents having that value. It is
++used by :class:`~tinydb.table.Table` to answer equality queries without
++looking at every document in the table.
++
++Indexes are *derived* data: they are built from the documents of a table and
++are never written to the storage. A table therefore always rebuilds its
++indexes when it needs them (after reopening a database file, for example),
++which keeps the stored data format untouched.
++"""
++
++from collections import defaultdict
++from typing import Any, Mapping, Optional, Union
++
++__all__ = ('Index', 'IndexField')
++
++#: A field name or a path of field names to a nested value
++IndexField = Union[str, tuple, list]
++
++
++def normalize_field(field: IndexField) -> tuple:
++    """
++    Normalize a field specification into a tuple of field names.
++
++    >>> normalize_field('name')
++    ('name',)
++    >>> normalize_field(('address', 'city'))
++    ('address', 'city')
++
++    :param field: a single field name, or a list/tuple of field names
++    :raises ValueError: if the specification is not usable as an index
++    """
++    if isinstance(field, str):
++        path = (field,)
++    elif isinstance(field, (list, tuple)):
++        path = tuple(field)
++    else:
++        raise ValueError(
++            'Index field must be a string or a list/tuple of strings'
++        )
++
++    if not path or any(not isinstance(part, str) or not part for part in path):
++        raise ValueError(
++            'Index field must be a non-empty string or a non-empty list/'
++            'tuple of non-empty strings'
++        )
++
++    return path
++
++
++def _resolve(document: Mapping, path: tuple) -> Any:
++    """
++    Resolve a path in a document.
++
++    Returns :data:`_MISSING` if the document doesn't have that path at all.
++    This mirrors how a query resolves its path (see
++    :meth:`tinydb.queries.Query._generate_test`): a document missing part of
++    the path never matches, so it is simply not added to the index.
++
++    ``None`` is returned as-is when the document actually has that value --
++    ``None`` is a perfectly good index key, and treating it like "missing"
++    would make ``where('field') == None`` queries fall back to scanning.
++    """
++    value = document
++
++    for part in path:
++        try:
++            value = value[part]
++        except (KeyError, IndexError, TypeError):
++            return _MISSING
++
++    return value
++
++
++class Index:
++    """
++    An index over one field (or nested path) of a table's documents.
++
++    The index holds two mappings that are kept in sync with the table data:
++
++    - ``_entries`` maps an indexed value to the set of document IDs having it,
++      and is what makes lookups fast,
++    - ``_values`` maps a document ID to its indexed value, so removing or
++      updating a single document doesn't require scanning the index entries.
++
++    Only documents that actually have the indexed field are added to the
++    index; a document without it can never match an equality query on that
++    field anyway.
++
++    .. note::
++
++        Indexes are only used for queries comparing the indexed value with
++        ``==``, and only if the compared value is hashable. Everything else
++        (including ``!=``, ordering, ``exists()`` and non-hashable values)
++        keeps being answered by scanning the table, which always returns the
++        same results as an index would.
++
++    :param path: the field name or nested path this index covers
++    """
++
++    def __init__(self, path: tuple):
++        self.path = path
++        self._entries: dict[Any, set] = {}
++        self._values: dict[Any, Any] = {}
++
++    def __repr__(self):
++        return '<{} {}>'.format(
++            type(self).__name__, '.'.join(repr(part) for part in self.path)
++        )
++
++    def __len__(self):
++        """The number of indexed values."""
++        return len(self._entries)
++
++    @property
++    def values(self) -> set:
++        """The set of distinct values this index contains."""
++        return set(self._entries)
++
++    # --- Maintenance ---------------------------------------------------------
++
++    def build(self, table: Mapping) -> None:
++        """
++        (Re)build the index from a mapping of document ID to document.
++
++        :param table: the raw table data, as returned by
++                      :meth:`tinydb.table.Table._read_table`
++        """
++        self._entries = defaultdict(set)
++        self._values = {}
++
++        for doc_id, document in table.items():
++            if not isinstance(document, Mapping):
++                continue
++
++            value = _resolve(document, self.path)
++            if value is _MISSING or not _is_indexable(value):
++                continue
++
++            self._entries[value].add(doc_id)
++            self._values[doc_id] = value
++
++    def add(self, doc_id: Any, document: Mapping) -> None:
++        """
++        Add a document to the index.
++
++        :param doc_id: the document's ID
++        :param document: the document data
++        """
++        if not isinstance(document, Mapping):
++            return
++
++        value = _resolve(document, self.path)
++        if value is _MISSING or not _is_indexable(value):
++            return
++
++        self._entries[value].add(doc_id)
++        self._values[doc_id] = value
++
++    def remove(self, doc_id: Any) -> None:
++        """
++        Remove a document from the index.
++
++        Removing a document that isn't indexed (because it was removed before
++        or didn't have the field) is a no-op.
++
++        :param doc_id: the document's ID
++        """
++        value = self._values.pop(doc_id, _MISSING)
++        if value is _MISSING:
++            return
++
++        entries = self._entries.get(value)
++        if entries is not None:
++            entries.discard(doc_id)
++            if not entries:
++                del self._entries[value]
++
++    def update(self, doc_id: Any, document: Mapping) -> None:
++        """
++        Update a document in the index after it has been modified.
++
++        :param doc_id: the document's ID
++        :param document: the document data *after* the update
++        """
++        self.remove(doc_id)
++        self.add(doc_id, document)
++
++    def sync(self, table: Mapping) -> None:
++        """
++        Bring the index in sync with a (possibly changed) table.
++
++        Documents that were added or modified are re-indexed, documents that
++        disappeared are removed from the index. This is used to recover from
++        data changes that bypassed TinyDB's write path (a storage being
++        written directly, for example).
++
++        :param table: the current raw table data
++        """
++        # Documents that are gone need to leave the index ...
++        for doc_id in list(self._values):
++            if doc_id not in table:
++                self.remove(doc_id)
++
++        # ... and documents that are new or whose indexed value changed need
++        # to be (re-)indexed. The comparison is on the *indexed values* this
++        # index holds, not on whole documents: a document can be modified in
++        # place (which updaters do), so comparing documents would miss the
++        # change when the snapshot aliases them.
++        for doc_id, document in table.items():
++            value = _resolve(document, self.path)
++            if value is _MISSING or not _is_indexable(value):
++                # Not indexable anymore: it may still be indexed under its
++                # old value, which has to be removed.
++                if doc_id in self._values:
++                    self.remove(doc_id)
++                continue
++
++            if self._values.get(doc_id, _MISSING) != value:
++                self.update(doc_id, document)
++
++    # --- Lookups -------------------------------------------------------------
++
++    def get(self, value: Any) -> Optional[set]:
++        """
++        Get the IDs of all documents having ``value``.
++
++        Returns an empty set if no document has that value, and ``None`` if
++        this index cannot answer the lookup at all (an unhashable value), in
++        which case the caller has to fall back to scanning the table.
++
++        :param value: the value to look for
++        """
++        try:
++            entries = self._entries.get(value)
++        except TypeError:
++            # Unhashable values can't be looked up in a dict
++            return None
++
++        return set(entries) if entries else set()
++
++
++# Sentinel for "this document has no indexed value"
++_MISSING = object()
++
++
++def _is_indexable(value: Any) -> bool:
++    """
++    Check whether a value can be used as an index key.
++
++    The value has to be hashable, and hashing it must not raise. Values that
++    fail this test are simply not indexed, which only means their documents
++    are found by scanning the table instead of by looking them up.
++    """
++    try:
++        hash(value)
++    except TypeError:
++        return False
++
++    return True
++
++
+diff --git a/tinydb/queries.py b/tinydb/queries.py
+index 925fb07..6f6b51b 100644
+--- a/tinydb/queries.py
++++ b/tinydb/queries.py
+@@ -301,11 +301,21 @@ class Query(QueryInstance):
+ 
+         :param rhs: The value to compare against
+         """
+-        return self._generate_test(
++        query = self._generate_test(
+             lambda value: value == rhs,
+             ('==', self._path, freeze(rhs))
+         )
+ 
++        # Remember that this is a plain equality test on ``self._path`` and
++        # which value it compares against, so an index can be used to answer
++        # it without scanning the table (see :meth:`tinydb.table.Table.search`).
++        #
++        # The comparison itself is *not* changed: matching documents are still
++        # found by calling the query, exactly like a full scan would.
++        query._index_info = (self._path, rhs)
++
++        return query
++
+     def __ne__(self, rhs: Any):
+         """
+         Test a dict value for inequality.
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..0000d68 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -13,13 +13,147 @@ from typing import (
+     overload
+ )
+ 
+-from .queries import QueryLike
++from .index import (
++    Index,
++    IndexField,
++    _is_indexable,
++    _MISSING,
++    _resolve,
++    normalize_field
++)
++from .queries import QueryInstance, QueryLike
+ from .storages import Storage
+ from .utils import LRUCache
+ 
+ __all__ = ('Document', 'Table')
+ 
+ 
++def _equality_of(cond: Any) -> tuple[Optional[tuple], Any]:
++    """
++    Return the ``(path, value)`` of a plain equality query.
++
++    Only queries built by :class:`tinydb.queries.Query` with ``==`` are
++    recognized (they carry an ``_index_info`` attribute), everything else --
++    including custom query objects -- yields ``(None, None)`` and is answered
++    by scanning the table.
++
++    :param cond: the query to inspect
++    """
++    info = getattr(cond, '_index_info', None)
++    if info is None:
++        return None, None
++
++    return info
++
++
++def _remaining_query(
++    cond: QueryLike, indexed_path: tuple
++) -> Optional[Callable[[Mapping], bool]]:
++    """
++    Return the part of a query that an index cannot answer.
++
++    For ``a == 1 & b > 2`` with an index on ``a``, that is ``b > 2``: it still
++    has to be evaluated, but only once per query instead of once per lookup.
++
++    :param cond: the query to inspect
++    :param indexed_path: the field path the index covers
++    :returns: a callable evaluating the remaining conditions, or ``None`` if
++              there are none (or if they can't be determined)
++    """
++    # Only queries TinyDB builds itself can be taken apart. A custom query
++    # object is opaque, so its conditions are all evaluated by the caller.
++    if not isinstance(cond, QueryInstance):
++        return None
++
++    remaining = _remaining_parts(cond, indexed_path)
++    if not remaining:
++        # The index answers the query completely (or there is nothing left to
++        # check), so no document has to be scanned.
++        return None
++
++    def runner(value: Mapping) -> bool:
++        for part in remaining:
++            if not part(value):
++                return False
++
++        return True
++
++    return runner
++
++
++def _remaining_parts(
++    cond: QueryInstance, indexed_path: tuple
++) -> Optional[list]:
++    """
++    Collect the parts of a query that don't involve ``indexed_path``.
++
++    The parts are either queries (evaluated as they are) or hashes describing
++    a query that has to be evaluated as a whole. ``None`` means the query's
++    structure is not understood, in which case everything has to be evaluated.
++
++    :returns: the list of remaining parts, or ``None``
++    """
++    hashval = cond._hash
++
++    if isinstance(hashval, tuple) and hashval and hashval[0] == 'and':
++        # ``a & b`` is commutative, so either side may be the indexed one.
++        # Take the first side an index can answer completely and keep the
++        # other one(s).
++        parts = list(hashval[1])
++        for position in range(len(parts)):
++            if _is_answered_by_index(parts[position], indexed_path):
++                return [
++                    part for other_position, part in enumerate(parts)
++                    if other_position != position
++                ]
++
++        # No side is answered by the index, so the whole query has to be
++        # evaluated. This also covers queries that can't be told apart by
++        # their hash (an uncacheable one hashes to ``None``).
++        return None
++
++    # A plain equality on another field: its condition can't be answered by
++    # this index, but it doesn't depend on the indexed path either.
++    info = getattr(cond, '_index_info', None)
++    if info is not None and info[0] != indexed_path:
++        return [cond]
++
++    if _is_answered_by_index(hashval, indexed_path):
++        # A query on the indexed path itself (e.g. ``a.b == 1`` with an index
++        # on ``('a', 'b')``): the index answers it completely.
++        return []
++
++    # Anything else (``or``, ``not``, a test we don't know, ...) has to be
++    # evaluated by the caller.
++    return None
++
++
++def _is_answered_by_index(hashval: Any, indexed_path: tuple) -> bool:
++    """
++    Check whether an index on ``indexed_path`` answers a query completely.
++
++    That is the case for a query on the indexed path itself and for queries on
++    a path *below* it (``a.b`` for an index on ``('a',)``): all documents that
++    don't have the indexed value can never match, so the index's document IDs
++    are enough.
++
++    :param hashval: the query's hash
++    """
++    if not isinstance(hashval, tuple) or not hashval:
++        return False
++
++    if hashval[0] == '==' and hashval[1] == indexed_path:
++        # The indexed field itself
++        return True
++
++    if hashval[0] == 'path' and len(hashval[1]) >= len(indexed_path) \
++            and hashval[1][:len(indexed_path)] == indexed_path:
++        # A path below the indexed one
++        return True
++
++    return False
++
++
+ class Document(dict):
+     """
+     A document stored in the database.
+@@ -50,6 +184,23 @@ class Table:
+         data, the whole cache is discarded as the query results may have
+         changed.
+ 
++    .. admonition:: Indexes
++
++        A table can have indexes over single fields or nested paths, created
++        with :meth:`~tinydb.table.Table.create_index` and removed with
++        :meth:`~tinydb.table.Table.drop_index`.
++
++        As long as an index exists, queries that compare the indexed field
++        with ``==`` -- alone or combined with other conditions using ``&`` --
++        are answered by looking up the matching document IDs in the index
++        instead of scanning every document. Indexes never change which
++        documents a query matches: they only change how fast those documents
++        are found, and results keep their usual order.
++
++        Indexes are not stored in the storage. They are rebuilt from the table
++        data whenever the table needs them, so they survive closing and
++        reopening a database file.
++
+     .. admonition:: Customization
+ 
+         For customization, the following class variables can be set:
+@@ -108,6 +259,28 @@ class Table:
+         self._query_cache: LRUCache[QueryLike, list[Document]] \
+             = self.query_cache_class(capacity=cache_size)
+ 
++        # Indexes over this table's documents, keyed by their field path.
++        # They are derived data and never written to the storage (see
++        # ``_indexes`` below).
++        self._indexes: dict[tuple, Index] = {}
++
++        # Cache of the documents matching the part of a query that no index
++        # can answer (see ``_iter_candidates``). Keyed by the query hash and
++        # dropped on every write, just like the query cache.
++        self._scan_cache: dict[Any, dict[Any, Mapping]] = {}
++
++        # The raw table data the indexes were last built/synced from, used to
++        # detect changes that bypassed this table's write path.
++        self._indexed_table: Optional[dict[str, Mapping]] = None
++
++        # Storage object the indexes were last checked against. Storages that
++        # cache their data in memory (``MemoryStorage``, middleware) return
++        # the very same dict on every read, so as long as this is unchanged
++        # there cannot have been an external write and the indexes are known
++        # to be up to date -- no table comparison needed (see
++        # ``_sync_indexes``).
++        self._indexed_storage: Optional[Any] = None
++
+         self._next_id: Optional[int] = None
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+@@ -272,7 +445,7 @@ class Table:
+         # to the document class and document ID class.
+         docs = [
+             self.document_class(doc, self.document_id_class(doc_id))
+-            for doc_id, doc in self._read_table().items()
++            for doc_id, doc in self._iter_candidates(cond).items()
+             if cond(doc)
+         ]
+ 
+@@ -391,12 +564,12 @@ class Table:
+             ]
+ 
+         elif cond is not None:
+-            # Find a document specified by a query
++            # Find a document specified by a query.
+             # The trailing underscore in doc_id_ is needed so MyPy
+             # doesn't think that `doc_id_` (which is a string) needs
+             # to have the same type as `doc_id` which is this function's
+             # parameter and is an optional `int`.
+-            for doc_id_, doc in self._read_table().items():
++            for doc_id_, doc in self._iter_candidates(cond).items():
+                 if cond(doc):
+                     return self.document_class(
+                         doc,
+@@ -761,6 +934,209 @@ class Table:
+         """
+ 
+         self._query_cache.clear()
++        self._scan_cache.clear()
++
++    # --- Indexes -------------------------------------------------------------
++
++    def create_index(self, field: IndexField) -> None:
++        """
++        Create an index over a field (or a nested path).
++
++        Lookups that compare the indexed field with ``==`` are then answered
++        by looking up the document IDs in the index instead of scanning every
++        document of this table. The results -- and their order -- are exactly
++        the ones a full scan would return.
++
++        Creating an index for a field that is already indexed replaces the
++        existing one, so calling this twice is harmless.
++
++        :param field: the field name, or a list/tuple of field names for a
++                      nested path (e.g. ``('address', 'city')``)
++        """
++        path = normalize_field(field)
++
++        # Build the index right away: that way an invalid table or a bad field
++        # is reported here instead of on the first lookup, and creating an
++        # index on a large table doesn't slow down the first query.
++        index = Index(path)
++        index.build(self._read_table())
++
++        self._indexes[path] = index
++        self._indexed_table = None
++
++    def drop_index(self, field: IndexField) -> None:
++        """
++        Drop the index over a field (or a nested path).
++
++        Queries on that field keep working as before, they are just answered
++        by scanning the table again.
++
++        Dropping an index that doesn't exist is a no-op.
++
++        :param field: the field name, or a list/tuple of field names for a
++                      nested path (e.g. ``('address', 'city')``)
++        """
++        path = normalize_field(field)
++
++        self._indexes.pop(path, None)
++        self._indexed_table = None
++
++    def indexes(self) -> list[tuple]:
++        """
++        Get the field paths of all indexes of this table.
++
++        :returns: a list of field paths, in the order they were created
++        """
++        return [index.path for index in self._indexes.values()]
++
++    def _iter_candidates(self, cond: QueryLike) -> dict[Any, Mapping]:
++        """
++        Return the documents a query has to be evaluated against.
++
++        Usually that is every document of the table. If an index can answer
++        part of the query, only the documents the index points at are
++        returned, which is what makes indexed lookups fast.
++
++        The returned mapping keeps the table's order, so evaluating the query
++        on it yields exactly the results a full scan would yield -- in the
++        same order.
++
++        :param cond: the query to find candidates for
++        """
++        plan = self._index_plan(cond)
++        if plan is None:
++            return self._read_table()
++
++        table = self._read_table()
++        doc_ids, remaining = plan
++
++        # Documents the index points at. The query is still evaluated on them,
++        # so a stale or partial index can only ever cost performance, never
++        # correctness.
++        candidates = {
++            doc_id: table[doc_id] for doc_id in doc_ids if doc_id in table
++        }
++
++        if remaining is None:
++            return candidates
++
++        # The query has conditions the index cannot answer (e.g. ``a == 1 &
++        # b > 2``). Those are evaluated on *every* document, so the scan is
++        # still needed -- but only once per query object instead of once per
++        # lookup, which is what makes repeated lookups with the same combined
++        # query fast.
++        cache_key = self._remaining_cache_key(cond)
++        if cache_key is not None and cache_key in self._scan_cache:
++            return self._scan_cache[cache_key]
++
++        scanned = {
++            doc_id: doc for doc_id, doc in table.items() if remaining(doc)
++        }
++
++        # Only cache when the query can be identified by a stable hash
++        if cache_key is not None:
++            self._scan_cache[cache_key] = scanned
++
++        return scanned
++
++    def _index_plan(
++        self, cond: QueryLike
++    ) -> Optional[tuple[Optional[set], Optional[Callable[[Mapping], bool]]]]:
++        """
++        Figure out how a query can be answered using the available indexes.
++
++        :return: a ``(doc_ids, remaining)`` tuple where ``doc_ids`` are the
++                 document IDs an index points at (or ``None`` if no index
++                 applies) and ``remaining`` is the part of the query that has
++                 to be evaluated on every document (or ``None`` if there is
++                 none). ``None`` means: scan the whole table.
++        """
++        if not self._indexes:
++            return None
++
++        # Make sure the indexes describe the current table data. This is a
++        # no-op as long as all writes go through this table (see
++        # ``_update_table``); it only does work when the storage was written
++        # behind TinyDB's back.
++        self._sync_indexes()
++
++        path, value = _equality_of(cond)
++        if path is None:
++            return None
++
++        index = self._indexes.get(path)
++        if index is None:
++            return None
++
++        doc_ids = index.get(value)
++        if doc_ids is None:
++            # The value can't be looked up in the index (it isn't hashable),
++            # so a scan is needed after all.
++            return None
++
++        remaining = _remaining_query(cond, path)
++
++        return doc_ids, remaining
++
++    def _sync_indexes(self) -> None:
++        """
++        Bring the indexes in sync with the table data they were built from.
++
++        TinyDB updates its indexes as part of every write (see
++        ``_update_table``), so this normally does nothing. It only has to do
++        work when the table data changed without going through a write, for
++        example because the storage was written directly::
++
++            db.storage.write({'_default': {'1': {'name': 'foo'}}})
++
++        Documents that were added or changed are re-indexed and documents
++        that disappeared are removed from the indexes.
++        """
++        if not self._indexes:
++            return
++
++        # Storages that keep their data in memory (``MemoryStorage``, caching
++        # middleware, ...) hand out the very same dict on every read, so an
++        # unchanged storage object means no external write could have happened
++        # and the indexes are known to be up to date. Comparing whole tables
++        # instead would cost O(documents) per lookup -- exactly what indexes
++        # are meant to avoid. Storages that re-read from disk (a JSON file,
++        # for example) return a fresh object on every read, so they still get
++        # the comparison below.
++        if self._indexed_storage is self._storage and \
++                self._indexed_table is not None:
++            return
++
++        table = self._read_table()
++
++        if self._indexed_table is None:
++            for index in self._indexes.values():
++                index.build(table)
++        elif self._indexed_table != table:
++            for index in self._indexes.values():
++                index.sync(table)
++
++        self._indexed_table = table
++        self._indexed_storage = self._storage
++
++    def _remaining_cache_key(self, cond: QueryLike):
++        """
++        Return a cache key for the part of a query that has to be scanned.
++
++        Returns ``None`` if the query can't be identified by a stable hash,
++        in which case its scan results must not be cached.
++        """
++        try:
++            return ('scan', cond._hash)
++        except AttributeError:
++            # A custom query object without a hash: fall back to identity,
++            # which is stable for the lifetime of the query object.
++            try:
++                hash(cond)
++            except TypeError:
++                return None
++
++            return ('scan', id(cond))
+ 
+     def __len__(self):
+         """
+@@ -874,6 +1250,21 @@ class Table:
+                 # The table does not exist yet, so it is empty
+                 raw_table = {}
+ 
++            # Remember what the indexes currently say about every document,
++            # *before* the updater runs. Updaters may modify documents in
++            # place (``update(fields, cond)`` does), so comparing documents
++            # afterwards would miss those changes; comparing against this
++            # snapshot of the indexed values cannot. Only the indexed values
++            # are copied -- not whole documents -- so this stays cheap even
++            # for large tables with many indexes.
++            before = self._index_state()
++
++            # Remember which document IDs existed before the updater ran, so
++            # the index maintenance below only has to look at the documents
++            # that were added or removed instead of re-resolving every indexed
++            # value on every write (which would make writes O(documents)).
++            before_ids = {path: set(values) for path, values in before.items()}
++
+             # Convert the document IDs to the document ID class.
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+@@ -889,16 +1280,105 @@ class Table:
+             # Convert the document IDs back to strings.
+             # This is required as some storages (most notably the JSON file
+             # format) don't support IDs other than strings.
+-            tables[self.name] = {
++            stored = {
+                 str(doc_id): doc
+                 for doc_id, doc in table.items()
+             }
+ 
++            # Keep the indexes of this table up to date. This is done here,
++            # after the updater ran but before writing, so a failed write
++            # leaves the indexes describing the stored data (which is what
++            # they are rebuilt from anyway).
++            self._update_indexes(stored, before, before_ids)
++
++            tables[self.name] = stored
++
+             # Write the newly updated data back to the storage
+             self._storage.write(tables)
+         except BaseException:
+             self._next_id = None
+             raise
+ 
++        # Remember the data the indexes now describe, so ``_sync_indexes``
++        # knows whether it has anything to do. The storage object is
++        # remembered too: storages that cache their data in memory return the
++        # same dict on every read, so an unchanged storage means no external
++        # write happened (see ``_sync_indexes``).
++        self._indexed_table = tables.get(self.name)
++        self._indexed_storage = self._storage
++
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++    def _index_state(self) -> dict[tuple, dict]:
++        """
++        Copy what every index currently says about every document.
++
++        The result maps a field path to a mapping of document ID (in the
++        storage's ID space, i.e. strings) to the value the index holds for
++        that document -- or :data:`~tinydb.index._MISSING` when the document
++        is not indexed at all. This is what :meth:`_update_indexes` compares
++        against after an update operation ran, so it must be taken *before*
++        the updater modifies any documents.
++
++        Only indexed values are copied -- never whole documents -- so this
++        stays cheap even for large tables with many indexes.
++        """
++        return {
++            path: dict(index._values)
++            for path, index in self._indexes.items()
++        }
++
++    def _update_indexes(
++        self,
++        stored: dict[str, Mapping],
++        before: Optional[dict[tuple, dict]] = None
++    ) -> None:
++        """
++        Bring the indexes in sync with a table that is about to be written.
++
++        Only the documents whose indexed value changed are looked at, so
++        writing to a large table stays cheap even when it has indexes.
++
++        :param stored: the table data *after* the update operation ran, keyed
++                       by document ID as it will be stored (strings)
++        :param before: what the indexes said about every document *before*
++                       the update ran, as taken by :meth:`_index_state`.
++                       ``None`` means the indexes don't describe the current
++                       data (this table was just created, or the storage
++                       changed behind TinyDB's back), so they are rebuilt
++                       from scratch.
++        """
++        if not self._indexes:
++            return
++
++        if before is None:
++            # The indexes don't describe the current data, so they are rebuilt
++            # from scratch.
++            for index in self._indexes.values():
++                index.build(stored)
++
++            return
++
++        for path, index in self._indexes.items():
++            old_values = before[path]
++
++            for doc_id, document in stored.items():
++                value = _resolve(document, index.path)
++                if value is _MISSING or not _is_indexable(value):
++                    # Not indexable anymore: it may still be indexed under
++                    # its old value, which has to be removed.
++                    if doc_id in old_values:
++                        index.remove(doc_id)
++                    continue
++
++                if old_values.get(doc_id, _MISSING) != value:
++                    index.update(doc_id, document)
++
++            # Documents that are gone need to leave the index. Their IDs were
++            # in the snapshot (which covers every indexed document that
++            # existed before the update), so they can be dropped without
++            # scanning the table.
++            for doc_id in old_values:
++                if doc_id not in stored:
++                    index.remove(doc_id)

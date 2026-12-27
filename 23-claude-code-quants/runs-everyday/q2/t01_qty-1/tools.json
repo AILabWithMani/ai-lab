@@ -1,0 +1,18 @@
+{
+ "steps": 11,
+ "calls": {
+  "Bash": 4,
+  "Read": 5,
+  "Edit": 2
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Bash": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nsubtotal: 1.5\ntotal: 1.62\nmixed subtotal: 19.23 total: 20.77\nre-add subtotal: 1.5\n.F                                                                       [100%]\n=================================== FAILURES ===================================\n_____________________ test_discount_rounds_to"
+  }
+ ]
+}

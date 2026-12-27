@@ -1,0 +1,48 @@
+FF...                                                                    [100%]
+=================================== FAILURES ===================================
+__________________________ test_lookups_use_the_index __________________________
+
+    def test_lookups_use_the_index():
+        db = TinyDB(storage=MemoryStorage)
+        n = 200_000
+        db.insert_multiple({'email': f'u{i}@x.org', 'group': i % 7, 'addr': {'city': f'c{i % 1000}'}}
+                           for i in range(n))
+        db.create_index('email')
+        db.create_index(('addr', 'city'))
+        keys = random.Random(1).sample(range(n), 2000)
+        t0 = time.perf_counter()
+        for k in keys[:1000]:
+            assert len(db.search(Q.email == f'u{k}@x.org')) == 1
+        for k in keys[1000:1500]:
+            assert db.get(where('email') == f'u{k}@x.org').doc_id == k + 1
+        for k in keys[1500:1800]:
+            assert len(db.search((Q.email == f'u{k}@x.org') & (Q.group == k % 7))) == 1
+        for k in keys[1800:]:
+            assert db.count(Q.addr.city == f'c{k % 1000}') == 200
+        took = time.perf_counter() - t0
+>       assert took < 1.5, f'2000 indexed lookups took {took:.1f} s'
+E       AssertionError: 2000 indexed lookups took 26.7 s
+E       assert 26.683016245253384 < 1.5
+
+hidden_t10_index.py:46: AssertionError
+____________________ test_still_fast_with_writes_in_between ____________________
+
+    def test_still_fast_with_writes_in_between():
+        db = TinyDB(storage=MemoryStorage)
+        n = 100_000
+        db.insert_multiple({'email': f'u{i}@x.org'} for i in range(n))
+        db.create_index('email')
+        assert db.count(Q.email == 'u5@x.org') == 1
+        t0 = time.perf_counter()
+        for i in range(1000):                       # one write, then lookups, like a request handler
+            db.insert({'email': f'new{i}@x.org'})
+            assert db.get(Q.email == f'new{i}@x.org').doc_id == n + i + 1
+            assert db.count(Q.email == f'u{i}@x.org') == 1
+            if time.perf_counter() - t0 > 2.0:
+>               pytest.fail(f'only {i + 1} of 1000 insert+lookup rounds within 2 s')
+E               Failed: only 67 of 1000 insert+lookup rounds within 2 s
+
+hidden_t10_index.py:61: Failed
+=========================== short test summary info ============================
+FAILED hidden_t10_index.py::test_lookups_use_the_index - AssertionError: 2000...
+FAILED hidden_t10_index.py::test_still_fast_with_writes_in_between - Failed: ...

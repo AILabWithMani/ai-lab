@@ -1,0 +1,47 @@
+{
+ "steps": 601,
+ "calls": {
+  "Bash": 550,
+  "Read": 29,
+  "Edit": 22
+ },
+ "tool_errors": 8,
+ "errors_by_tool": {
+  "Edit": 1,
+  "Bash": 7
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>String to replace not found in file.\nString: \"\"\"\nThis module contains the main component of TinyDB: the database.\n\"\"\"\n\nfrom contextlib import contextmanager\n\nfrom . import JSONStorage\nfrom .storages import Storage\nfrom .table import Table, Transaction, Document\nfrom .utils import wit"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 13, in <module>\nAttributeError: '_GeneratorContextManager' object has no attribute '_depth'\nstorage before: {'_default': {'1': {'a': 1}}}\ninside storage: {'_default': {'1': {'a': 1}, '2': {'a': 2}}}"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 15, in <module>\n  File \"/tmp/ailab23-q4big-t07_transaction-2-xq9nl2ye/repo/tinydb/database.py\", line 97, in __init__\n    self._storage: Storage = storage(*args, **kwargs)\n                             ^^^^^^^^^^^^^^^^^^^^^^^^\nTypeE"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 22, in <module>\nAssertionError"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nsingle-write OK\nTraceback (most recent call last):\n  File \"<stdin>\", line 35, in <module>\nAssertionError"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n490:        # iter(self) (implemented in Table.__iter__ provides an iterator\n657:    def contains(\n663:        Check whether the database contains a document matching a query or\n666:        If ``doc_id`` is set, it checks if the db contains the specified ID.\n720:        document are sile"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nsingle-write OK\nreads-inside OK\nTraceback (most recent call last):\n  File \"<stdin>\", line 61, in <module>\nAssertionError"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nbefore: {'_default'} [{'a': 1}, {'b': 2}]\ninside: tables= {'other'} default len= 0\nwrites: 2\nafter: tables= {'_default'} docs= [{'a': 1}, {'b': 2}, {'c': 3}]\nTraceback (most recent call last):\n  File \"<stdin>\", line 28, in <module>\nAssertionError"
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..f2a1244 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -981,3 +981,114 @@ def test_lambda_query():
+     query.is_cacheable = lambda: False
+     assert db.search(query) == [{'foo': 'bar'}]
+     assert not db._query_cache
++
++
++def _increment(field):
++    """A transform that raises for documents missing ``field``."""
++    def transform(el):
++        el[field] += 1
++
++    return transform
++
++
++@pytest.fixture(params=['json', 'memory', 'caching-json', 'caching-memory'])
++def atomic_db(request, tmp_path):
++    """A TinyDB over every storage flavor, including the middleware ones.
++
++    ``MemoryStorage`` and ``CachingMiddleware`` hand out their *live* data on
++    ``read()``, so an update that mutates documents in place can leak partial
++    changes into them - unlike ``JSONStorage``, which deserializes a fresh
++    object every time.
++    """
++    kind = request.param
++
++    if kind == 'json':
++        db_ = TinyDB(tmp_path / 'test.db', storage=JSONStorage)
++    elif kind == 'memory':
++        db_ = TinyDB(storage=MemoryStorage)
++    elif kind == 'caching-json':
++        db_ = TinyDB(tmp_path / 'test.db', storage=CachingMiddleware(JSONStorage))
++    else:
++        db_ = TinyDB(storage=CachingMiddleware(MemoryStorage))
++
++    db_.insert_multiple([
++        {'id': 1, 'active': True, 'visits': 0},
++        {'id': 2, 'active': True, 'visits': 5},
++        # The document that makes the bulk update raise halfway through
++        {'id': 3, 'active': True},
++    ])
++
++    yield db_
++
++    db_.close()
++
++
++def test_failed_update_is_atomic(atomic_db: TinyDB):
++    """An update raising partway through must not persist any of the
++    documents it already processed."""
++    before = atomic_db.all()
++
++    with pytest.raises(KeyError):
++        atomic_db.update(_increment('visits'), where('active') == True)  # noqa: E712
++
++    assert atomic_db.all() == before
++
++
++def test_failed_update_then_reopen(atomic_db: TinyDB):
++    """The data a later run sees must be the pre-crash data - that's how the
++    double increment showed up: the crashed run left incremented documents
++    behind and the successful re-run added to them again."""
++    with pytest.raises(KeyError):
++        atomic_db.update(_increment('visits'), where('active') == True)  # noqa: E712
++
++    assert [doc.get('visits') for doc in atomic_db.all()] == [0, 5, None]
++
++
++def test_failed_update_does_not_double_increment(atomic_db: TinyDB):
++    """The reported scenario: crash the bulk update, fix the missing field,
++    run it again. Every count must be exactly one higher than before."""
++    with pytest.raises(KeyError):
++        atomic_db.update(_increment('visits'), where('active') == True)  # noqa: E712
++
++    # Repair the document that was missing the field
++    atomic_db.update({'visits': 0}, doc_ids=[3])
++
++    before = {doc.doc_id: doc['visits'] for doc in atomic_db.all()}
++    assert before == {1: 0, 2: 5, 3: 0}
++
++    atomic_db.update(_increment('visits'), where('active') == True)  # noqa: E712
++
++    after = {doc.doc_id: doc['visits'] for doc in atomic_db.all()}
++    assert after == {1: 1, 2: 6, 3: 1}
++
++
++def test_failed_update_leaves_storage_data_untouched():
++    """A failing update must not mutate the objects ``read()`` handed out.
++
++    ``MemoryStorage.read()`` returns its own live dict, so without a private
++    copy in ``Table._update_table`` the partial mutations stay in the storage
++    and are written back by the next successful operation."""
++    storage = MemoryStorage()
++    db = TinyDB(storage=lambda *args, **kwargs: storage)
++    db.insert_multiple([{'visits': 0}, {'id': 2}])
++
++    stored = storage.memory
++    table_name = db.default_table_name
++    before = {doc_id: dict(doc) for doc_id, doc in stored[table_name].items()}
++
++    with pytest.raises(KeyError):
++        db.update(_increment('visits'), where('id') == 2)
++
++    assert stored is storage.memory
++    after = {doc_id: dict(doc) for doc_id, doc in stored[table_name].items()}
++    assert after == before
++
++
++def test_failed_update_resets_next_id(atomic_db: TinyDB):
++    """The ID counter must stay consistent after a failed update (#657)."""
++    with pytest.raises(KeyError):
++        atomic_db.update(_increment('visits'), where('active') == True)  # noqa: E712
++
++    doc_id = atomic_db.insert({'name': 'new'})
++    assert doc_id == 4
++    assert atomic_db.get(doc_id=doc_id) == {'name': 'new'}
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..684b085 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,6 +4,7 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from copy import deepcopy
+ from typing import (
+     Any,
+     NoReturn,
+@@ -853,6 +854,16 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The updater mutates the data it is handed in place, so this method
++        works on a private copy of the stored data and only writes that copy
++        back once the updater has completed successfully. This keeps the
++        operation atomic: if the updater raises, nothing was written and the
++        objects previously handed out by ``read()`` -- which for some storages
++        are the storage's own live data (``MemoryStorage``) or a middleware's
++        cache (``CachingMiddleware``) -- are left untouched. Without the copy,
++        a partially applied update would silently stick around in those
++        storages and be persisted by the next successful operation.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -868,6 +879,12 @@ class Table:
+                 # The database is empty
+                 tables = {}
+ 
++            # Work on a copy of the stored data, see the docstring above for
++            # why. ``tables`` may be an object shared with the storage itself,
++            # so mutating it directly would let a failing update leak partial
++            # changes into it.
++            tables = deepcopy(tables)
++
+             try:
+                 raw_table = tables[self.name]
+             except KeyError:

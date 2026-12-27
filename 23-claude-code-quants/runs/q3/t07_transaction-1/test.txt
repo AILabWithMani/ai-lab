@@ -1,0 +1,113 @@
+FF..FF.                                                                  [100%]
+=================================== FAILURES ===================================
+______________ test_commit_is_one_write_and_reads_see_own_writes _______________
+
+    def test_commit_is_one_write_and_reads_see_own_writes():
+        db = seeded()
+        s = db.storage
+        w0 = s.writes
+        with db.transaction():
+            db.insert({'name': 'Max', 'n': 3})
+            db.update(increment('n'), Q.name == 'Tom')
+            db.remove(Q.name == 'Sarah')
+            db.table('log').insert({'msg': 'changed'})
+            db.table('fresh').insert({'x': 1})
+            assert s.writes == w0                       # nothing stored yet
+>           assert len(db) == 2
+E           AssertionError: assert 3 == 2
+E            +  where 3 = len(<TinyDB tables=['log', '_default', 'fresh'], tables_count=3, default_table_documents_count=3, all_tables_documents_count=['log=2', '_default=3', 'fresh=1']>)
+
+hidden_t07_transaction.py:46: AssertionError
+__________________ test_rollback_leaves_everything_as_before ___________________
+
+    def test_rollback_leaves_everything_as_before():
+        db = seeded()
+        s = db.storage
+        assert len(db.search(Q.n >= 1)) == 2            # cached before
+        before, w0 = state(db), s.writes
+        err = RuntimeError('boom')
+        with pytest.raises(RuntimeError) as info:
+            with db.transaction():
+                db.insert({'name': 'Max', 'n': 3})
+                db.update(increment('n'))               # in-place change of every doc
+                db.update({'name': 'TOM'}, doc_ids=[1])
+                db.remove(doc_ids=[2])
+                db.table('log').truncate()
+                db.table('fresh').insert({'x': 1})
+                db.drop_table('log')
+>               assert len(db.search(Q.n >= 1)) == 2    # cached inside
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               AssertionError: assert 3 == 2
+E                +  where 3 = len([{'name': 'TOM', 'n': 2}, {'name': 'Sarah', 'n': 3}, {'name': 'Max', 'n': 4}])
+E                +    where [{'name': 'TOM', 'n': 2}, {'name': 'Sarah', 'n': 3}, {'name': 'Max', 'n': 4}] = search(Query() >= 1)
+E                +      where search = <TinyDB tables=['log', '_default', 'fresh'], tables_count=3, default_table_documents_count=3, all_tables_documents_count=['log=1', '_default=3', 'fresh=1']>.search
+E                +      and   Query() = Q.n
+
+hidden_t07_transaction.py:74: AssertionError
+____________________ test_transaction_belongs_to_its_thread ____________________
+
+    def test_transaction_belongs_to_its_thread():
+        db = seeded()
+        errors = []
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Max', 'n': 3})
+                    assert db.count(Q.name == 'Max') == 1
+                    assert len(db.search(Q.n >= 1)) == 3
+                    inside.set()
+                    finish.wait(10)
+                    assert db.count(Q.name == 'Max') == 1
+            except BaseException as e:                       # noqa
+                errors.append(e)
+    
+        assert len(db.search(Q.n >= 1)) == 2
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        # other threads don't see uncommitted writes, and reading doesn't block
+>       assert in_thread(lambda: db.count(Q.name == 'Max')) == 0
+E       assert 1 == 0
+E        +  where 1 = in_thread(<function test_transaction_belongs_to_its_thread.<locals>.<lambda> at 0xe674af03dee0>)
+
+hidden_t07_transaction.py:155: AssertionError
+_______________ test_rollback_in_one_thread_while_another_writes _______________
+
+    def test_rollback_in_one_thread_while_another_writes():
+        db = seeded()
+        inside, finish = threading.Event(), threading.Event()
+    
+        def worker():
+            try:
+                with db.transaction():
+                    db.insert({'name': 'Gone'})
+                    db.update({'n': 100})
+                    inside.set()
+                    finish.wait(10)
+                    raise RuntimeError('rollback')
+            except RuntimeError:
+                pass
+    
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        assert inside.wait(5)
+        w = threading.Thread(target=lambda: db.insert({'name': 'Kept', 'n': 5}), daemon=True)
+        w.start()
+        finish.set()
+        t.join(10)
+        w.join(10)
+        assert sorted(d['name'] for d in db) == ['Kept', 'Sarah', 'Tom']
+>       assert sorted(d['n'] for d in db) == [1, 2, 5]
+E       assert [5, 100, 100] == [1, 2, 5]
+E         
+E         At index 0 diff: 5 != 1
+E         Use -v to get more diff
+
+hidden_t07_transaction.py:198: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t07_transaction.py::test_commit_is_one_write_and_reads_see_own_writes
+FAILED hidden_t07_transaction.py::test_rollback_leaves_everything_as_before
+FAILED hidden_t07_transaction.py::test_transaction_belongs_to_its_thread - as...
+FAILED hidden_t07_transaction.py::test_rollback_in_one_thread_while_another_writes

@@ -1,0 +1,74 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..0c48b75
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,68 @@
++"""
++Read-only command line access to a TinyDB JSON file::
++
++    python -m tinydb FILE tables
++    python -m tinydb FILE count TABLE
++    python -m tinydb FILE dump TABLE
++    python -m tinydb FILE find TABLE FIELD=VALUE [FIELD=VALUE ...]
++"""
++import argparse
++import json
++import os
++import sys
++
++from . import TinyDB, JSONStorage, Query
++
++
++def parse_condition(text: str):
++    if '=' not in text:
++        raise argparse.ArgumentTypeError(f'expected FIELD=VALUE, got {text!r}')
++    field, raw = text.split('=', 1)
++    try:
++        value = json.loads(raw)
++    except ValueError:
++        value = raw
++    query = Query()
++    for part in field.split('.'):
++        query = query[part]
++    return query == value
++
++
++def main(argv=None) -> int:
++    parser = argparse.ArgumentParser(prog='python -m tinydb')
++    parser.add_argument('file')
++    sub = parser.add_subparsers(dest='command', required=True)
++    sub.add_parser('tables')
++    for name in ('count', 'dump'):
++        sub.add_parser(name).add_argument('table')
++    find = sub.add_parser('find')
++    find.add_argument('table')
++    find.add_argument('conditions', nargs='+', type=parse_condition)
++    args = parser.parse_args(argv)
++
++    if not os.path.isfile(args.file):
++        parser.exit(2, f'{parser.prog}: error: no such file: {args.file}\n')
++
++    with TinyDB(args.file, storage=JSONStorage, access_mode='r') as db:
++        if args.command == 'tables':
++            for name in sorted(db.tables()):
++                print(name)
++            return 0
++        table = db.table(args.table)
++        if args.command == 'count':
++            print(len(table))
++            return 0
++        if args.command == 'find':
++            cond = args.conditions[0]
++            for c in args.conditions[1:]:
++                cond = cond & c
++            docs = table.search(cond)
++        else:
++            docs = table.all()
++        docs.sort(key=lambda d: d.doc_id)
++        print(json.dumps([dict(d, _id=d.doc_id) for d in docs], indent=2))
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())

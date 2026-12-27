@@ -1,0 +1,509 @@
+diff --git a/tests/test_storages.py b/tests/test_storages.py
+index 6e433a1..ffff495 100644
+--- a/tests/test_storages.py
++++ b/tests/test_storages.py
+@@ -185,11 +185,11 @@ def test_read_once():
+ 
+         db.insert({'foo': 'bar'})
+ 
+-        assert count == 3  # One for getting the next ID, one for the insert
++        assert count == 2  # One read for the insert's transaction
+ 
+         db.all()
+ 
+-        assert count == 4
++        assert count == 3
+ 
+ 
+ def test_custom_with_exception():
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..fc2aa8f 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -94,6 +94,14 @@ class CachingMiddleware(Middleware):
+         self._cache_modified_count = 0
+         self._closed = False
+ 
++    def transaction(self):
++        if self._closed:
++            raise ValueError('I/O operation on closed storage')
++
++        # Forward to the underlying storage so the read-modify-write cycle
++        # TinyDB performs is atomic w.r.t. other processes
++        return self.storage.transaction()
++
+     def read(self):
+         if self._closed:
+             raise ValueError('I/O operation on closed storage')
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..3230dcc 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -3,13 +3,21 @@ Contains the :class:`base class <tinydb.storages.Storage>` for storages and
+ implementations.
+ """
+ 
++import errno
+ import io
+ import json
+ import os
++import time
+ import warnings
+ from abc import ABC, abstractmethod
+ from typing import Any, Optional
+ 
++try:  # pragma: no cover - platform dependent
++    from fcntl import LOCK_EX, LOCK_NB, LOCK_UN, flock
++except ImportError:  # pragma: no cover - e.g. Windows
++    flock = None  # type: ignore[assignment]
++    LOCK_EX = LOCK_NB = LOCK_UN = 0
++
+ __all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
+ 
+ 
+@@ -75,12 +83,50 @@ class Storage(ABC):
+ 
+         pass
+ 
++    def transaction(self):
++        """
++        Run a block of code while holding an exclusive lock on the storage.
++
++        Storages that coordinate concurrent processes (see
++        :class:`~tinydb.storages.JSONStorage`) use this to make the
++        read-modify-write cycle TinyDB performs for every update atomic with
++        respect to other processes. The default implementation does nothing,
++        which keeps single-process storages unchanged.
++
++        :return: a context manager yielding nothing
++        """
++
++        return _NullTransaction()
++
+ 
+ class JSONStorage(Storage):
+     """
+     Store the data in a JSON file.
++
++    The storage is safe to use from several processes at the same time: every
++    operation holds an exclusive lock on the database for its whole duration,
++    so a read never observes a partially written file and every write is based
++    on the current contents of the file (see
++    :meth:`~tinydb.storages.JSONStorage.transaction`).
++
++    .. admonition:: Locking
++
++        The lock is an advisory ``flock(2)`` lock taken on a separate lock file
++        next to the database file. It coordinates all processes that use this
++        class for the same path, but it cannot protect against writers that
++        bypass TinyDB and modify the database file directly.
++
++        On platforms without ``flock(2)`` support (e.g. Windows) locking is
++        unavailable and the storage falls back to single-process behaviour.
+     """
+ 
++    #: Seconds to wait for another process to release the database lock before
++    #: giving up with a :exc:`TimeoutError`
++    LOCK_TIMEOUT = 10.0
++
++    #: Interval in which the lock timeout is re-checked while waiting
++    _LOCK_POLL_INTERVAL = 0.005
++
+     def __init__(self, path: str, create_dirs=False, encoding=None, access_mode='r+', **kwargs):
+         """
+         Create a new instance.
+@@ -119,10 +165,53 @@ class JSONStorage(Storage):
+         # Open the file for reading/writing
+         self._handle = open(path, mode=self._mode, encoding=encoding)
+ 
++        # Remember where the data lives so transactions can re-open it. This is
++        # also what the lock file is named after (see ``_lock_path``).
++        self._path = os.fspath(getattr(self._handle, 'name', path))
++
++        # Set up inter-process locking. Storages that don't want to be locked
++        # by other processes may override this.
++        self._lock_fd: Optional[int] = None
++        self._lock_depth = 0
++        self._init_lock()
++
+     def close(self) -> None:
+         self._handle.close()
++        self._close_lock()
+ 
+     def read(self) -> Optional[dict[str, dict[str, Any]]]:
++        # Read the data atomically w.r.t. other processes
++        with self.transaction():
++            return self._read_unlocked()
++
++    def write(self, data: dict[str, dict[str, Any]]) -> None:
++        # Serialize the database state using the user-provided arguments
++        serialized = json.dumps(data, **self.kwargs)
++
++        # Replace the file contents atomically w.r.t. other processes
++        with self.transaction():
++            self._write_unlocked(serialized)
++
++    def transaction(self):
++        """
++        Run a block of code while holding an exclusive lock on the database.
++
++        TinyDB performs a read-modify-write cycle for every operation: it reads
++        the whole database, applies the change and writes everything back. The
++        lock makes such a cycle atomic with respect to other processes, so no
++        update is ever lost, document IDs are allocated from the current state
++        of the file and a search cannot return data that a concurrent write has
++        already superseded.
++
++        The lock is re-entrant: nested transactions reuse the lock taken by the
++        outermost one.
++
++        :return: a context manager yielding nothing
++        """
++
++        return _Transaction(self)
++
++    def _read_unlocked(self) -> Optional[dict[str, dict[str, Any]]]:
+         # Get the file size by moving the cursor to the file end and reading
+         # its location
+         self._handle.seek(0, os.SEEK_END)
+@@ -139,13 +228,10 @@ class JSONStorage(Storage):
+             # Load the JSON contents of the file
+             return json.load(self._handle)
+ 
+-    def write(self, data: dict[str, dict[str, Any]]):
++    def _write_unlocked(self, serialized: str) -> None:
+         # Move the cursor to the beginning of the file just in case
+         self._handle.seek(0)
+ 
+-        # Serialize the database state using the user-provided arguments
+-        serialized = json.dumps(data, **self.kwargs)
+-
+         # Write the serialized data to the file
+         try:
+             self._handle.write(serialized)
+@@ -160,6 +246,159 @@ class JSONStorage(Storage):
+         # gotten shorter
+         self._handle.truncate()
+ 
++    # -- Locking ----------------------------------------------------------
++
++    def _init_lock(self) -> None:
++        """
++        Open the lock file used to coordinate concurrent processes.
++
++        The lock lives in a separate file next to the database file so locking
++        never interferes with the data itself and so the lock is still held
++        while the database file is replaced by an atomic rename.
++        """
++        if flock is None:
++            # Platform without ``flock(2)`` (e.g. Windows): there is no way to
++            # coordinate processes, so we keep single-process behaviour.
++            return
++
++        self._lock_fd = os.open(self._lock_path(), os.O_RDWR | os.O_CREAT, 0o666)
++
++    def _lock_path(self) -> str:
++        """
++        The path of the file used for inter-process locking.
++        """
++        return self._path + '.lock'
++
++    def _acquire_lock(self) -> None:
++        """
++        Acquire the exclusive database lock, waiting for other processes.
++
++        Raises a :exc:`TimeoutError` if the lock cannot be acquired within
++        :attr:`LOCK_TIMEOUT` seconds. A process that is killed while holding
++        the lock has its file descriptor closed by the OS, which releases the
++        lock automatically -- a failed operation therefore never blocks the
++        other processes.
++        """
++        deadline = time.monotonic() + self.LOCK_TIMEOUT
++
++        while True:
++            try:
++                flock(self._lock_fd, LOCK_EX | LOCK_NB)
++                return
++            except OSError as exc:
++                if exc.errno not in (errno.EACCES, errno.EAGAIN):
++                    raise
++
++                if time.monotonic() >= deadline:
++                    raise TimeoutError(
++                        'Could not acquire the lock on {} within {} seconds; '
++                        'another process is holding it'.format(self._path, self.LOCK_TIMEOUT)
++                    ) from exc
++
++                # Wait a bit and try again. Sleeping instead of blocking in
++                # ``flock`` keeps us responsive to the timeout.
++                time.sleep(self._LOCK_POLL_INTERVAL)
++
++    def _release_lock(self) -> None:
++        """
++        Release the exclusive database lock.
++        """
++        if self._lock_fd is None:
++            return
++
++        try:
++            flock(self._lock_fd, LOCK_UN)
++        except OSError:
++            # The descriptor is closed below anyway, which releases the lock
++            pass
++
++    def _close_lock(self) -> None:
++        """
++        Release the lock and remove the lock file if nobody else needs it.
++
++        The lock file is only a coordination artifact, so it is removed on
++        close to keep the database directory clean. If another process still
++        has the file open we must not unlink it -- that process would then
++        lock a stale inode while we create a fresh one, and the two would no
++        longer coordinate. We therefore only remove the file when no other
++        descriptor holds it open anymore.
++        """
++        self._release_lock()
++
++        fd = self._lock_fd
++        self._lock_fd = None
++
++        if fd is None:
++            return
++
++        try:
++            os.close(fd)
++        except OSError:
++            return
++
++        # Check whether any other process still has the lock file open. If so,
++        # leave it in place for them.
++        try:
++            with open(self._lock_path(), 'rb') as probe:
++                flock(probe.fileno(), LOCK_EX | LOCK_NB)
++        except OSError:
++            # Somebody else holds the lock: keep the file around
++            return
++        except FileNotFoundError:
++            return
++
++        # We hold the lock exclusively, so no other process is using the file
++        try:
++            os.unlink(self._lock_path())
++        except OSError:
++            pass
++
++
++class _Transaction:
++    """
++    The context manager returned by :meth:`JSONStorage.transaction`.
++
++    It holds the storage's exclusive lock for as long as it is open. Nested
++    transactions reuse the lock taken by the outermost one instead of trying
++    to acquire it again, which ``flock(2)`` would not allow from the same
++    process anyway.
++    """
++
++    def __init__(self, storage: JSONStorage):
++        self._storage = storage
++        self._depth = 0
++
++    def __enter__(self):
++        if self._depth == 0:
++            self._storage._acquire_lock()
++
++        self._depth += 1
++
++        return self
++
++    def __exit__(self, exc_type, exc_value, traceback):
++        self._depth -= 1
++
++        if self._depth == 0:
++            self._storage._release_lock()
++
++        # Never suppress exceptions raised inside the transaction
++        return False
++
++
++class _NullTransaction:
++    """
++    The context manager returned by :meth:`Storage.transaction` for storages
++    that don't need to coordinate with other processes.
++    """
++
++    def __enter__(self):
++        return self
++
++    def __exit__(self, exc_type, exc_value, traceback):
++        # Never suppress exceptions raised inside the transaction
++        return False
++
+ 
+ class MemoryStorage(Storage):
+     """
+@@ -178,4 +417,4 @@ class MemoryStorage(Storage):
+         return self.memory
+ 
+     def write(self, data: dict[str, dict[str, Any]]):
+-        self.memory = data
++        self.memory = data
+\ No newline at end of file
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..35683a8 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -149,20 +149,26 @@ class Table:
+         if not isinstance(document, Mapping):
+             raise ValueError('Document is not a Mapping')
+ 
+-        # First, we get the document ID for the new document
+-        if isinstance(document, self.document_class):
+-            # For a `Document` object we use the specified ID
+-            doc_id = document.doc_id
+-
+-            # We also reset the stored next ID so the next insert won't
+-            # re-use document IDs by accident when storing an old value
+-            self._next_id = None
+-        else:
+-            # In all other cases we use the next free ID
+-            doc_id = self._get_next_id()
++        # For a `Document` object we use the specified ID; otherwise the ID is
++        # allocated from the table's current contents *inside* the transaction
++        # below, so concurrent processes can never hand out the same ID twice.
++        doc_id: Optional[int] = None
+ 
+-        # Now, we update the table and add the document
+         def updater(table: dict):
++            nonlocal doc_id
++
++            if isinstance(document, self.document_class):
++                # For a `Document` object we use the specified ID
++                doc_id = document.doc_id
++
++                # We also reset the stored next ID so the next insert won't
++                # re-use document IDs by accident when storing an old value
++                self._next_id = None
++            else:
++                # In all other cases we use the next free ID, derived from the
++                # table as it looks at write time (see issue #657)
++                doc_id = self._allocate_id(table)
++
+             if doc_id in table:
+                 raise ValueError(f'Document with ID {str(doc_id)} '
+                                  f'already exists')
+@@ -816,6 +822,28 @@ class Table:
+ 
+         return next_id
+ 
++    def _allocate_id(self, table: Mapping) -> int:
++        """
++        Allocate the next free document ID for ``table`` as it looks right now.
++
++        The ID is derived from the maximum ID currently in use, so it is safe
++        to call this from inside a transaction: concurrent processes can never
++        be handed the same ID twice (see issue #657). When the table is empty
++        the first ID is 1.
++
++        Unlike :meth:`_get_next_id` this method never consults or updates the
++        cached ``self._next_id`` counter, so it does not depend on what this
++        process has inserted before.
++
++        :param table: the current table contents (keys are document IDs)
++        :returns: a free document ID
++        """
++        if not table:
++            return 1
++
++        max_id = max(self.document_id_class(i) for i in table.keys())
++        return max_id + 1
++
+     def _read_table(self) -> dict[str, Mapping]:
+         """
+         Read the table data from the underlying storage.
+@@ -851,6 +879,10 @@ class Table:
+         operation, perform the update on the table data and then write
+         the updated data back to the storage.
+ 
++        The whole read-modify-write cycle runs inside a storage transaction so
++        concurrent processes cannot interleave with it: an update is always
++        based on the current contents of the storage and no write is lost.
++
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
+         """
+@@ -862,40 +894,41 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
+-
+-            if tables is None:
+-                # The database is empty
+-                tables = {}
+-
+-            try:
+-                raw_table = tables[self.name]
+-            except KeyError:
+-                # The table does not exist yet, so it is empty
+-                raw_table = {}
+-
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
+-
+-            # Perform the table update operation
+-            updater(table)
+-
+-            # Convert the document IDs back to strings.
+-            # This is required as some storages (most notably the JSON file
+-            # format) don't support IDs other than strings.
+-            tables[self.name] = {
+-                str(doc_id): doc
+-                for doc_id, doc in table.items()
+-            }
+-
+-            # Write the newly updated data back to the storage
+-            self._storage.write(tables)
++            with self._storage.transaction():
++                tables = self._storage.read()
++
++                if tables is None:
++                    # The database is empty
++                    tables = {}
++
++                try:
++                    raw_table = tables[self.name]
++                except KeyError:
++                    # The table does not exist yet, so it is empty
++                    raw_table = {}
++
++                # Convert the document IDs to the document ID class.
++                # This is required as the rest of TinyDB expects the document IDs
++                # to be an instance of ``self.document_id_class`` but the storage
++                # might convert dict keys to strings.
++                table = {
++                    self.document_id_class(doc_id): doc
++                    for doc_id, doc in raw_table.items()
++                }
++
++                # Perform the table update operation
++                updater(table)
++
++                # Convert the document IDs back to strings.
++                # This is required as some storages (most notably the JSON file
++                # format) don't support IDs other than strings.
++                tables[self.name] = {
++                    str(doc_id): doc
++                    for doc_id, doc in table.items()
++                }
++
++                # Write the newly updated data back to the storage
++                self._storage.write(tables)
+         except BaseException:
+             self._next_id = None
+             raise

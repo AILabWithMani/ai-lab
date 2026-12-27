@@ -1,0 +1,331 @@
+diff --git a/tests/test_storages.py b/tests/test_storages.py
+index 6e433a1..7665f2e 100644
+--- a/tests/test_storages.py
++++ b/tests/test_storages.py
+@@ -1,3 +1,4 @@
++import gzip
+ import json
+ import os
+ import random
+@@ -5,7 +6,8 @@ import tempfile
+ 
+ import pytest
+ 
+-from tinydb import TinyDB, where
++from tinydb import TinyDB, GzipJSONStorage, where
++from tinydb.middlewares import CachingMiddleware
+ from tinydb.storages import JSONStorage, MemoryStorage, Storage, touch
+ from tinydb.table import Document
+ 
+@@ -285,3 +287,142 @@ def test_json_invalid_mode_warning(tmpdir):
+     path = str(tmpdir.join('test.db'))
+     with pytest.warns(UserWarning, match='Using an `access_mode` other than'):
+         JSONStorage(path, access_mode='w')
++
++
++def test_gzip(tmpdir):
++    # Write contents
++    path = str(tmpdir.join('test.db.gz'))
++    storage = GzipJSONStorage(path)
++    storage.write(doc)
++
++    # Verify contents
++    assert doc == storage.read()
++    storage.close()
++
++
++def test_gzip_read_with_gzip_open(tmpdir):
++    # The file must be a plain gzip-compressed JSON file that can be read
++    # using gzip.open + json.load without going through TinyDB
++    path = str(tmpdir.join('test.db.gz'))
++    with GzipJSONStorage(path) as storage:
++        storage.write(doc)
++
++    with gzip.open(path, 'rt') as handle:
++        assert doc == json.load(handle)
++
++
++def test_gzip_kwargs(tmpdir):
++    db_file = tmpdir.join('test.db.gz')
++    db = TinyDB(str(db_file), sort_keys=True, indent=4, separators=(',', ': '))
++
++    # Write contents
++    db.insert({'b': 1})
++    db.insert({'a': 1})
++    db.close()
++
++    with gzip.open(str(db_file), 'rt') as handle:
++        raw = handle.read()
++
++    assert raw == '''{
++    "_default": {
++        "1": {
++            "b": 1
++        },
++        "2": {
++            "a": 1
++        }
++    }
++}'''
++
++
++def test_gzip_read(tmpdir):
++    r"""Open a gzip database only for reading"""
++    path = str(tmpdir.join('test.db.gz'))
++    with pytest.raises(FileNotFoundError):
++        db = TinyDB(path, storage=GzipJSONStorage, access_mode='r')
++    # Create small database
++    db = TinyDB(path, storage=GzipJSONStorage)
++    db.insert({'b': 1})
++    db.insert({'a': 1})
++    db.close()
++    # Access in read mode
++    db = TinyDB(path, storage=GzipJSONStorage, access_mode='r')
++    assert db.get(where('a') == 1) == {'a': 1}  # reading is fine
++    with pytest.raises(IOError):
++        db.insert({'c': 1})  # writing is not
++    db.close()
++
++    # The failed write must have left the file untouched
++    with gzip.open(path, 'rt') as handle:
++        data = json.load(handle)
++    assert sorted(data['_default']) == ['1', '2']
++
++
++def test_gzip_auto_detection(tmpdir):
++    """TinyDB uses GzipJSONStorage for paths ending in '.gz'"""
++    gz_path = str(tmpdir.join('test.db.gz'))
++
++    # Auto-detection for str and pathlib.Path arguments
++    import pathlib
++    assert isinstance(TinyDB(gz_path).storage, GzipJSONStorage)
++    assert isinstance(TinyDB(pathlib.Path(gz_path)).storage, GzipJSONStorage)
++
++    # Data survives reopening the database
++    db = TinyDB(gz_path)
++    db.insert(doc)
++    db.close()
++
++    db = TinyDB(gz_path)
++    assert db.all() == [doc]
++    db.close()
++
++
++def test_gzip_explicit_storage_wins(tmpdir):
++    """An explicit storage= argument overrides '.gz' auto-detection"""
++    gz_path = str(tmpdir.join('test.db.gz'))
++
++    # A non-gzip storage on a '.gz' path writes plain JSON
++    db = TinyDB(gz_path, storage=JSONStorage)
++    assert isinstance(db.storage, JSONStorage)
++    db.insert(doc)
++    db.close()
++
++    with open(gz_path) as handle:
++        assert json.load(handle)['_default']['1'] == doc
++
++
++def test_non_gz_paths_stay_json(tmpdir):
++    """Paths not ending in '.gz' keep using plain JSON storage"""
++    path = str(tmpdir.join('test.db'))
++
++    db = TinyDB(path)
++    assert isinstance(db.storage, JSONStorage)
++    db.insert(doc)
++    db.close()
++
++    with open(path) as handle:
++        assert json.load(handle)['_default']['1'] == doc
++
++
++def test_gzip_caching_middleware(tmpdir):
++    """GzipJSONStorage works under CachingMiddleware"""
++    path = str(tmpdir.join('test.db.gz'))
++
++    db = TinyDB(path, storage=CachingMiddleware(GzipJSONStorage))
++    db.insert(doc)
++    db.close()  # close flushes the write cache to disk
++
++    with gzip.open(path, 'rt') as handle:
++        assert json.load(handle)['_default']['1'] == doc
++
++
++def test_gzip_invalid_directory():
++    with pytest.raises(IOError):
++        with TinyDB('/this/is/an/invalid/path/db.gz', storage=GzipJSONStorage):
++            pass
++
++
++def test_gzip_invalid_mode_warning(tmpdir):
++    path = str(tmpdir.join('test.db.gz'))
++    with pytest.warns(UserWarning, match='Using an `access_mode` other than'):
++        GzipJSONStorage(path, access_mode='w')
+diff --git a/tinydb/__init__.py b/tinydb/__init__.py
+index 4a8941d..5bf5bab 100644
+--- a/tinydb/__init__.py
++++ b/tinydb/__init__.py
+@@ -26,8 +26,8 @@ Usage example:
+ """
+ 
+ from .queries import Query, where
+-from .storages import Storage, JSONStorage
++from .storages import Storage, JSONStorage, GzipJSONStorage
+ from .database import TinyDB
+ from .version import __version__
+ 
+-__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'Query', 'where')
++__all__ = ('TinyDB', 'Storage', 'JSONStorage', 'GzipJSONStorage', 'Query', 'where')
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..4809aeb 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,10 +2,11 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
++import os
+ from collections.abc import Iterator
+ 
+ from . import JSONStorage
+-from .storages import Storage
++from .storages import GzipJSONStorage, Storage
+ from .table import Table, Document
+ from .utils import with_typehint
+ 
+@@ -89,7 +90,16 @@ class TinyDB(TableBase):
+         Create a new instance of TinyDB.
+         """
+ 
+-        storage = kwargs.pop('storage', self.default_storage_class)
++        storage = kwargs.pop('storage', None)
++
++        if storage is None:
++            # No explicit storage class given: use gzip-compressed JSON storage
++            # for paths ending in '.gz' and plain JSON storage otherwise
++            path = args[0] if args else None
++            if isinstance(path, (str, os.PathLike)) and str(path).endswith('.gz'):
++                storage = GzipJSONStorage
++            else:
++                storage = self.default_storage_class
+ 
+         # Prepare the storage
+         self._storage: Storage = storage(*args, **kwargs)
+diff --git a/tinydb/storages.py b/tinydb/storages.py
+index 59337a1..a24ab3f 100644
+--- a/tinydb/storages.py
++++ b/tinydb/storages.py
+@@ -3,6 +3,7 @@ Contains the :class:`base class <tinydb.storages.Storage>` for storages and
+ implementations.
+ """
+ 
++import gzip
+ import io
+ import json
+ import os
+@@ -10,7 +11,7 @@ import warnings
+ from abc import ABC, abstractmethod
+ from typing import Any, Optional
+ 
+-__all__ = ('Storage', 'JSONStorage', 'MemoryStorage')
++__all__ = ('Storage', 'JSONStorage', 'GzipJSONStorage', 'MemoryStorage')
+ 
+ 
+ def touch(path: str, create_dirs: bool):
+@@ -161,6 +162,97 @@ class JSONStorage(Storage):
+         self._handle.truncate()
+ 
+ 
++class GzipJSONStorage(Storage):
++    """
++    Store the data as gzip-compressed JSON in a file.
++
++    The resulting file can be read back using :func:`gzip.open` and
++    :func:`json.load`. This storage is used automatically by :class:`~tinydb.TinyDB`
++    when the database path ends with ``.gz``.
++    """
++
++    def __init__(self, path: str, create_dirs=False, access_mode='r+', **kwargs):
++        """
++        Create a new instance.
++
++        Also creates the storage file, if it doesn't exist and the access mode
++        is appropriate for writing.
++
++        **Note:** Using an access mode other than `r` or `r+` will probably
++        lead to data loss or data corruption!
++
++        **Note:** **Never** pass untrusted or user-controlled code as ``kwargs``
++        members like ``cls`` or ``default`` will be called on every write
++        operation.
++
++        :param path: Where to store the gzip-compressed JSON data.
++        :param access_mode: mode in which the file is opened (r, r+)
++        :type access_mode: str
++        """
++
++        super().__init__()
++
++        self._path = str(path)
++        self._mode = access_mode
++        self.kwargs = kwargs
++
++        if access_mode not in ('r', 'rb', 'r+', 'rb+'):
++            warnings.warn(
++                'Using an `access_mode` other than \'r\', \'rb\', \'r+\' '
++                'or \'rb+\' can cause data loss or corruption'
++            )
++
++        # Create the file if it doesn't exist and creating is allowed by the
++        # access mode
++        if any([character in self._mode for character in ('+', 'w', 'a')]):  # any of the writing modes
++            touch(self._path, create_dirs=create_dirs)
++
++        # Open the file for reading/writing. ``gzip`` doesn't support text
++        # modes, so we use the binary equivalents instead
++        gzip_modes = {'r': 'rb', 'rb': 'rb', 'r+': 'rb+', 'rb+': 'rb+'}
++        self._handle = gzip.open(self._path, mode=gzip_modes[self._mode])
++
++    def close(self) -> None:
++        self._handle.close()
++
++    def read(self) -> Optional[dict[str, dict[str, Any]]]:
++        # Get the compressed file size by checking the underlying file. This
++        # is not possible on a gzip handle directly, as its ``seek``/``tell``
++        # operations work on the decompressed data stream
++        raw_size = os.fstat(self._handle.fileno()).st_size
++
++        if not raw_size:
++            # File is empty, so we return ``None`` so TinyDB can properly
++            # initialize the database
++            return None
++
++        # Return the cursor to the beginning of the file and load the JSON
++        # contents of it
++        self._handle.seek(0)
++        return json.load(self._handle)
++
++    def write(self, data: dict[str, dict[str, Any]]):
++        # Writing is not allowed in read-only mode. Raise an error before
++        # touching the file so its contents stay intact
++        if '+' not in self._mode and 'w' not in self._mode and 'a' not in self._mode:
++            raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
++
++        # Serialize the database state using the user-provided arguments
++        serialized = json.dumps(data, **self.kwargs).encode('utf-8')
++
++        try:
++            # Truncating isn't supported on gzip streams, so we rewrite the
++            # file from scratch. Opening it in 'wb' mode truncates any data
++            # that is behind the new contents in case the file has gotten
++            # shorter
++            with gzip.open(self._path, 'wb') as f:
++                f.write(serialized)
++                f.flush()
++                os.fsync(f.fileno())
++        except (io.UnsupportedOperation, OSError):
++            raise IOError('Cannot write to the database. Access mode is "{0}"'.format(self._mode))
++
++
+ class MemoryStorage(Storage):
+     """
+     Store the data as JSON in memory.

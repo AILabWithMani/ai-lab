@@ -1,0 +1,95 @@
+F.F.F.                                                                   [100%]
+=================================== FAILURES ===================================
+_______________________ test_many_processes_lose_nothing _______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1113/test_many_processes_lose_nothi0')
+
+    def test_many_processes_lose_nothing(tmp_path):
+        path = str(tmp_path / 'jobs.json')
+        db = TinyDB(path)
+        db.insert({'kind': 'counter', 'count': 0})
+        db.close()
+        ctx = mp.get_context('fork')
+        procs = [ctx.Process(target=worker, args=(path, w)) for w in range(WORKERS)]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(120)
+            assert p.exitcode == 0
+        db = TinyDB(path)
+>       assert db.count(Q.kind == 'job') == WORKERS * EACH
+E       AssertionError: assert 93 == (4 * 50)
+E        +  where 93 = count(Query() == 'job')
+E        +    where count = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=94, all_tables_documents_count=['_default=94']>.count
+E        +    and   Query() = Q.kind
+
+hidden_t08_multiproc.py:39: AssertionError
+_______________ test_search_not_stale_after_other_handle_writes ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1113/test_search_not_stale_after_ot0')
+
+    def test_search_not_stale_after_other_handle_writes(tmp_path):
+        path = str(tmp_path / 'db.json')
+        a, b = TinyDB(path), TinyDB(path)
+        a.insert({'n': 1})
+        assert len(a.search(Q.n == 1)) == 1          # cached in a
+        b.update({'n': 2})                            # same file size, same instant
+>       assert a.search(Q.n == 1) == []
+E       AssertionError: assert [{'n': 1}] == []
+E         
+E         Left contains one more item: {'n': 1}
+E         Use -v to get more diff
+
+hidden_t08_multiproc.py:67: AssertionError
+_____________________ test_killed_mid_save_never_corrupts ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1113/test_killed_mid_save_never_cor0')
+
+    def test_killed_mid_save_never_corrupts(tmp_path):
+        path = str(tmp_path / 'k.json')
+        ctx = mp.get_context('fork')
+        rnd = random.Random(7)
+        for k in range(30):
+            if os.path.exists(path):
+                os.remove(path)
+            db = TinyDB(path)
+            db.insert({'pad': '', 'i': -1})
+            db.close()
+            p = ctx.Process(target=_saver, args=(path,))
+            p.start()
+            time.sleep(rnd.uniform(0.05, 0.3))
+            os.kill(p.pid, signal.SIGKILL)
+            p.join()
+            with open(path) as f:
+>               data = json.load(f)                   # old or new data, never a broken file
+                       ^^^^^^^^^^^^
+
+hidden_t08_multiproc.py:123: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py:293: in load
+    return loads(fp.read(),
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0xf0cac55bfe30>
+s = '{"_default": {"1": {"pad": "xxxxxxxxxx", "i": 16}}}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "i": 15}}}'
+_w = <built-in method match of re.Pattern object at 0xf0cac55f0040>
+
+    def decode(self, s, _w=WHITESPACE.match):
+        """Return the Python representation of ``s`` (a ``str`` instance
+        containing a JSON document).
+    
+        """
+        obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+        end = _w(s, end).end()
+        if end != len(s):
+>           raise JSONDecodeError("Extra data", s, end)
+E           json.decoder.JSONDecodeError: Extra data: line 1 column 52 (char 51)
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py:341: JSONDecodeError
+=========================== short test summary info ============================
+FAILED hidden_t08_multiproc.py::test_many_processes_lose_nothing - AssertionE...
+FAILED hidden_t08_multiproc.py::test_search_not_stale_after_other_handle_writes
+FAILED hidden_t08_multiproc.py::test_killed_mid_save_never_corrupts - json.de...

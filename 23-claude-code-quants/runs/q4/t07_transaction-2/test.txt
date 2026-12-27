@@ -1,0 +1,16 @@
+
+==================================== ERRORS ====================================
+__________________ ERROR collecting hidden_t07_transaction.py __________________
+hidden_t07_transaction.py:6: in <module>
+    from tinydb import TinyDB, Query
+tinydb/__init__.py:30: in <module>
+    from .database import TinyDB
+tinydb/database.py:465: in <module>
+    class _TransactionContext:
+tinydb/database.py:498: in _TransactionContext
+    exc_type: Optional[Type[T]],
+                       ^^^^
+E   NameError: name 'Type' is not defined
+=========================== short test summary info ============================
+ERROR hidden_t07_transaction.py - NameError: name 'Type' is not defined
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!

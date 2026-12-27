@@ -1,0 +1,23 @@
+{
+ "steps": 58,
+ "calls": {
+  "Bash": 18,
+  "Read": 15,
+  "Edit": 24,
+  "Write": 1
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Edit": 2
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>String to replace not found in file.\nString:             # Perform the remove operation\n            self._update_table(updater)\n\n            return removed_ids\n\n        raise RuntimeError('Use truncate() to remove all documents')\n    def truncate(self) -> None:\n        \"\"\"\n        Tr"
+  }
+ ]
+}

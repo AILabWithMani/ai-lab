@@ -1,0 +1,539 @@
+diff --git a/tests/test_storages.py b/tests/test_storages.py
+index 6e433a1..6da9178 100644
+--- a/tests/test_storages.py
++++ b/tests/test_storages.py
+@@ -185,11 +185,11 @@ def test_read_once():
+ 
+         db.insert({'foo': 'bar'})
+ 
+-        assert count == 3  # One for getting the next ID, one for the insert
++        assert count == 2  # One read + one write for the insert itself
+ 
+         db.all()
+ 
+-        assert count == 4
++        assert count == 3
+ 
+ 
+ def test_custom_with_exception():
+diff --git a/tinydb/queries.py b/tinydb/queries.py
+index 925fb07..18c6020 100644
+--- a/tinydb/queries.py
++++ b/tinydb/queries.py
+@@ -98,7 +98,8 @@ class QueryInstance:
+     instance can be used as a key in a dictionary.
+     """
+ 
+-    def __init__(self, test: Callable[[Mapping], bool], hashval: Optional[tuple]):
++    def __init__(self, test: Callable[[Mapping], bool], hashval: Optional[tuple],
++                 indexable: Optional[tuple] = None):
+         self._test = test
+         if hashval is not None:
+             try:
+@@ -109,9 +110,48 @@ class QueryInstance:
+                 hashval = None
+         self._hash = hashval
+ 
++        # The ``(path, value)`` pair of the condition this query tests for
++        # equality, or ``None`` (see ``index_candidates``). Kept out of the
++        # hash: it only ever holds a path and a document field value.
++        self._indexable = indexable
++
+     def is_cacheable(self) -> bool:
+         return self._hash is not None
+ 
++    def index_candidates(self) -> tuple:
++        """
++        The ``(path, value)`` pairs of this query that an index could answer.
++
++        :class:`~tinydb.table.Table` uses these to look up an index and only
++        visit the documents it holds, instead of scanning the whole table.
++
++        A plain equality test contributes its own path and value; an AND
++        contributes those of both sides, so a table holding an index for any
++        one of them can use it. Everything else -- comparison operators, OR,
++        NOT, callables in the query path, custom query objects -- contributes
++        nothing, which makes the caller fall back to evaluating the query
++        document by document.
++
++        :returns: a tuple of ``(path, value)`` pairs, empty if none apply
++        """
++        if self._indexable is not None:
++            return (self._indexable,)
++
++        # Only AND queries carry sub-queries, and their hash records both
++        # sides, so this stays correct for subclasses building instances
++        # themselves. ``getattr`` keeps third-party query objects working.
++        parts = getattr(self, '_and_parts', None)
++        if parts is None:
++            return ()
++
++        candidates = []
++        for part in parts:
++            collect = getattr(part, 'index_candidates', None)
++            if collect is not None:
++                candidates.extend(collect())
++
++        return tuple(candidates)
++
+     def __call__(self, value: Mapping) -> bool:
+         """
+         Evaluate the query to check if it matches a specified value.
+@@ -146,7 +186,15 @@ class QueryInstance:
+             hashval = ('and', frozenset([self._hash, other._hash]))
+         else:
+             hashval = None
+-        return QueryInstance(lambda value: self(value) and other(value), hashval)
++
++        query = QueryInstance(lambda value: self(value) and other(value), hashval)
++
++        # Remember both sides so an index on either tested field can answer
++        # this query (see ``QueryInstance.index_candidates``). Not part of the
++        # hash, so it doesn't affect caching.
++        query._and_parts = (self, other)
++
++        return query
+ 
+     def __or__(self, other: 'QueryInstance') -> 'QueryInstance':
+         # We use a frozenset for the hash as the OR operation is commutative
+@@ -260,7 +308,8 @@ class Query(QueryInstance):
+             self,
+             test: Callable[[Any], bool],
+             hashval: Optional[tuple],
+-            allow_empty_path: bool = False
++            allow_empty_path: bool = False,
++            indexable: Optional[tuple] = None
+     ) -> QueryInstance:
+         """
+         Generate a query based on a test function that first resolves the query
+@@ -269,6 +318,10 @@ class Query(QueryInstance):
+         :param test: The test the query executes.
+         :param hashval: The hash of the query or ``None`` if the query must
+                         not be cached.
++        :param allow_empty_path: Whether an empty query path is allowed.
++        :param indexable: The ``(path, value)`` pair to report from
++                          :meth:`QueryInstance.index_candidates`, or ``None``
++                          if this test can't be answered by an index.
+         :return: A :class:`~tinydb.queries.QueryInstance` object
+         """
+         if not self._path and not allow_empty_path:
+@@ -290,7 +343,8 @@ class Query(QueryInstance):
+ 
+         return QueryInstance(
+             lambda value: runner(value),
+-            (hashval if self.is_cacheable() else None)
++            (hashval if self.is_cacheable() else None),
++            indexable=indexable
+         )
+ 
+     def __eq__(self, rhs: Any):
+@@ -301,9 +355,21 @@ class Query(QueryInstance):
+ 
+         :param rhs: The value to compare against
+         """
++        # Only paths of string keys can be looked up in an index: a callable
++        # in the path (added by ``map()``) transforms the value first, so its
++        # result is not comparable to a stored field value.
++        if all(isinstance(part, str) for part in self._path):
++            # A callable in the path (added by ``map()``) transforms the value
++            # first, so its result is not comparable to a stored field value:
++            # no index can answer this query.
++            indexable = (self._path, rhs)
++        else:
++            indexable = None
++
+         return self._generate_test(
+             lambda value: value == rhs,
+-            ('==', self._path, freeze(rhs))
++            ('==', self._path, freeze(rhs)),
++            indexable=indexable
+         )
+ 
+     def __ne__(self, rhs: Any):
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..2bc7235 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -8,6 +8,7 @@ from typing import (
+     Any,
+     NoReturn,
+     Optional,
++    Sequence,
+     Union,
+     cast,
+     overload
+@@ -19,6 +20,10 @@ from .utils import LRUCache
+ 
+ __all__ = ('Document', 'Table')
+ 
++#: An index field: a single field name or the names of a nested path,
++#: e.g. ``('address', 'city')``
++IndexField = Union[str, Sequence[str]]
++
+ 
+ class Document(dict):
+     """
+@@ -33,6 +38,39 @@ class Document(dict):
+         self.doc_id = doc_id
+ 
+ 
++def _resolve_path(doc: Mapping, path: Sequence[str]) -> Any:
++    """
++    Resolve a field path against a document.
++
++    Raises ``KeyError`` or ``TypeError`` if the path doesn't resolve, which is
++    how :func:`_index_key` tells "document has no value here" apart from a
++    value that happens to be ``None``.
++    """
++    value: Any = doc
++    for part in path:
++        value = value[part]
++
++    return value
++
++
++def _index_key(value: Any) -> tuple:
++    """
++    Build the hashable index key for a field value.
++
++    The value is wrapped in a tuple so that documents without the indexed
++    field (which are stored under ``None``) can't collide with documents whose
++    field value actually *is* ``None``.
++    """
++    try:
++        # Only values that hash and compare like their own original can be
++        # used as an index key, so anything exotic falls back to "not indexed"
++        hash(value)
++    except TypeError:
++        return None
++
++    return (value,)
++
++
+ class Table:
+     """
+     Represents a single TinyDB table.
+@@ -50,6 +88,17 @@ class Table:
+         data, the whole cache is discarded as the query results may have
+         changed.
+ 
++    .. admonition:: Indexes
++
++        Fields can be indexed with :meth:`~tinydb.table.Table.create_index`.
++        As long as an index exists, queries that test a field for equality --
++        alone or combined with other conditions using ``&`` -- are answered by
++        looking the value up in the index instead of scanning every document.
++
++        Indexes are kept in sync with the table automatically and are
++        rebuilt from the stored data when the table is opened, so they never
++        change what a query returns.
++
+     .. admonition:: Customization
+ 
+         For customization, the following class variables can be set:
+@@ -109,6 +158,12 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++
++        # Indexes, keyed by field path. Maps a field value's index key to the
++        # document IDs holding that value. Rebuilt from the stored data on
++        # every write so it can never drift from the table contents.
++        self._indexes: dict[tuple[str, ...], dict[Any, list[int]]] = {}
++
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -149,20 +204,26 @@ class Table:
+         if not isinstance(document, Mapping):
+             raise ValueError('Document is not a Mapping')
+ 
+-        # First, we get the document ID for the new document
++        # First, we get the document ID for the new document. For a
++        # `Document` object we use its specified ID; otherwise we let
++        # ``_update_table`` derive the next free ID from the table data it
++        # reads, so inserting doesn't require a separate storage read just to
++        # compute the ID.
++        doc_id: Optional[Any] = None
+         if isinstance(document, self.document_class):
+-            # For a `Document` object we use the specified ID
+             doc_id = document.doc_id
+ 
+-            # We also reset the stored next ID so the next insert won't
+-            # re-use document IDs by accident when storing an old value
+-            self._next_id = None
+-        else:
+-            # In all other cases we use the next free ID
+-            doc_id = self._get_next_id()
+-
+         # Now, we update the table and add the document
+         def updater(table: dict):
++            nonlocal doc_id
++
++            if doc_id is None:
++                # Use the next free ID, derived from the table we already have.
++                # Reset the stored counter so the next insert won't re-use
++                # document IDs by accident when storing an old value.
++                self._next_id = None
++                doc_id = self._get_next_id(table)
++
+             if doc_id in table:
+                 raise ValueError(f'Document with ID {str(doc_id)} '
+                                  f'already exists')
+@@ -175,7 +236,7 @@ class Table:
+         # See below for details on ``Table._update``
+         self._update_table(updater)
+ 
+-        return doc_id
++        return cast(int, doc_id)
+ 
+     def insert_multiple(self, documents: Iterable[Mapping]) -> list[int]:
+         """
+@@ -215,16 +276,7 @@ class Table:
+                 # Generate new document ID for this document.
+                 # Allocate from the in-progress table, not storage, so a
+                 # Document inserted earlier in this batch is visible.
+-                next_id = self._next_id
+-                if next_id is None:
+-                    if table:
+-                        next_id = max(
+-                            self.document_id_class(i) for i in table.keys()
+-                        ) + 1
+-                    else:
+-                        next_id = 1
+-                self._next_id = next_id
+-                doc_id = self._get_next_id()
++                doc_id = self._get_next_id(table)
+                 doc_ids.append(doc_id)
+                 table[doc_id] = dict(document)
+ 
+@@ -272,7 +324,7 @@ class Table:
+         # to the document class and document ID class.
+         docs = [
+             self.document_class(doc, self.document_id_class(doc_id))
+-            for doc_id, doc in self._read_table().items()
++            for doc_id, doc in self._indexed_items(cond)
+             if cond(doc)
+         ]
+ 
+@@ -396,7 +448,7 @@ class Table:
+             # doesn't think that `doc_id_` (which is a string) needs
+             # to have the same type as `doc_id` which is this function's
+             # parameter and is an optional `int`.
+-            for doc_id_, doc in self._read_table().items():
++            for doc_id_, doc in self._indexed_items(cond):
+                 if cond(doc):
+                     return self.document_class(
+                         doc,
+@@ -781,9 +833,13 @@ class Table:
+             # Convert documents to the document class
+             yield self.document_class(doc, self.document_id_class(doc_id))
+ 
+-    def _get_next_id(self):
++    def _get_next_id(self, table: Optional[Mapping] = None):
+         """
+         Return the ID for a newly inserted document.
++
++        :param table: optional table data to derive the ID from. When given
++                      (the insert path), no storage read is needed. When not
++                      given, the table is read from storage as before.
+         """
+ 
+         # If we already know the next ID
+@@ -796,8 +852,9 @@ class Table:
+         # Determine the next document ID by finding out the max ID value
+         # of the current table documents
+ 
+-        # Read the table documents
+-        table = self._read_table()
++        # Read the table documents, unless the caller already provided them
++        if table is None:
++            table = self._read_table()
+ 
+         # If the table is empty, set the initial ID
+         if not table:
+@@ -855,12 +912,12 @@ class Table:
+         document class, as the table data will *not* be returned to the user.
+         """
+ 
+-        # Inserting a document computes the next document ID *before*
+-        # the table update runs, so a failure anywhere in this method
+-        # (the updater, or converting and writing back the data) would
+-        # leave the cached ID counter out of sync with the actual table
+-        # contents. Reset it on any exception so the next insert derives
+-        # the ID from the table's actual contents again (see issue #657).
++        # Inserting a document may compute the next document ID inside the
++        # updater, so a failure anywhere in this method (the updater, or
++        # converting and writing back the data) would leave the cached ID
++        # counter out of sync with the actual table contents. Reset it on any
++        # exception so the next insert derives the ID from the table's actual
++        # contents again (see issue #657).
+         try:
+             tables = self._storage.read()
+ 
+@@ -900,5 +957,165 @@ class Table:
+             self._next_id = None
+             raise
+ 
++        # Rebuild the indexes from what we just wrote, so they always mirror
++        # the stored table contents (see ``Table._rebuild_indexes``)
++        self._rebuild_indexes(table)
++
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++    # --- Indexes -------------------------------------------------------------
++
++    def create_index(self, field: IndexField) -> None:
++        """
++        Create an index on a field.
++
++        As long as the index exists, queries that test this field for
++        equality -- alone or combined with other conditions using ``&`` -- are
++        answered by looking the value up in the index instead of scanning the
++        table.
++
++        :param field: the field name, or a sequence of field names for a
++                      nested path, e.g. ``('address', 'city')``
++        """
++        path = self._normalize_index_field(field)
++
++        if path not in self._indexes:
++            # Remember the new index first, then build it from the current
++            # table contents so queries running before the next write already
++            # use it
++            self._indexes[path] = {}
++            self._rebuild_indexes(self._read_table())
++
++    def drop_index(self, field: IndexField) -> None:
++        """
++        Drop the index on a field. Queries then fall back to scanning.
++
++        :param field: the field name, or a sequence of field names for a
++                      nested path, e.g. ``('address', 'city')``
++        """
++        self._indexes.pop(self._normalize_index_field(field), None)
++
++    @property
++    def indexes(self) -> list[tuple[str, ...]]:
++        """
++        The field paths of all currently created indexes.
++        """
++        return list(self._indexes.keys())
++
++    def _normalize_index_field(self, field: IndexField) -> tuple[str, ...]:
++        """
++        Turn an index field into a path of field names.
++
++        A string is a single field name; a sequence of strings is a nested
++        path. Anything else is rejected instead of being iterated over
++        character by character.
++        """
++        if isinstance(field, str):
++            path: tuple[str, ...] = (field,)
++        elif isinstance(field, Sequence) and field and \
++                all(isinstance(part, str) for part in field):
++            path = tuple(field)
++        else:
++            raise ValueError(
++                'Index field must be a field name or a sequence of field '
++                f'names, got {field!r}'
++            )
++
++        if not all(path):
++            raise ValueError('Index field names must not be empty')
++
++        return path
++
++    def _rebuild_indexes(self, table: Mapping) -> None:
++        """
++        Rebuild all indexes from the given table data.
++
++        Indexes are derived from the stored documents on every write rather
++        than maintained incrementally, so they can never drift from the table
++        contents -- no matter which operation changed them.
++        """
++        if not self._indexes:
++            return
++
++        paths = list(self._indexes.keys())
++        indexes: dict[tuple[str, ...], dict[Any, list[int]]] = {
++            path: {} for path in paths
++        }
++
++        for doc_id, doc in table.items():
++            for path in paths:
++                try:
++                    value = _resolve_path(doc, path)
++                except (KeyError, TypeError):
++                    # The document doesn't have this field, so it isn't in
++                    # the index at all
++                    continue
++
++                key = _index_key(value)
++                if key is None:
++                    continue
++
++                indexes[path].setdefault(key, []).append(doc_id)
++
++        self._indexes = indexes
++
++    def _indexed_items(self, cond: QueryLike) -> Iterator[tuple[Any, Mapping]]:
++        """
++        Iterate over the documents a query may match.
++
++        If an index can answer the query, only the documents holding the
++        indexed value are returned -- in table order, so results are exactly
++        what scanning the whole table would produce. Otherwise all documents
++        are returned and the caller evaluates the query against each of them.
++        """
++        plan = self._index_plan(cond)
++        if plan is None:
++            # No index for this query: scan everything
++            return iter(self._read_table().items())
++
++        path, key, table = plan
++
++        # Only visit documents that still exist and are in table order, so
++        # the caller sees exactly what a full scan would return
++        doc_ids = [
++            doc_id for doc_id in self._indexes[path].get(key, ())
++            if doc_id in table
++        ]
++        doc_ids.sort()
++
++        return iter([(doc_id, table[doc_id]) for doc_id in doc_ids])
++
++    def _index_plan(self, cond: QueryLike) -> Optional[tuple]:
++        """
++        How to answer ``cond`` using an index, or ``None`` if no index can.
++
++        The plan is the indexed field path, the index key to look it up by and
++        the table data. It is only returned when the query tests a field for
++        equality that this table has an index for; the caller still re-checks
++        every candidate document against the full query, so an index never
++        changes what a query returns.
++        """
++        if not self._indexes:
++            return None
++
++        # Custom query objects don't have to know about indexes
++        candidates = getattr(cond, 'index_candidates', None)
++        if candidates is None:
++            return None
++
++        table = self._read_table()
++
++        for path, value in candidates():
++            index = self._indexes.get(path)
++            if index is None:
++                continue
++
++            key = _index_key(value)
++            if key is None:
++                # This value can't be looked up in an index
++                continue
++
++            return path, key, table
++
++        return None

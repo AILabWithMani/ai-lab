@@ -1,0 +1,270 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..f9b153e
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,263 @@
++"""
++Command line interface for inspecting TinyDB database files.
++
++Run as::
++
++    python -m tinydb FILE COMMAND ...
++
++Supported commands:
++
++- ``tables``: print all table names, one per line, sorted
++- ``count TABLE``: print the number of documents in ``TABLE``
++- ``dump TABLE``: print the documents of ``TABLE`` as a JSON array
++- ``find TABLE FIELD=VALUE [FIELD=VALUE ...]``: print the documents of
++  ``TABLE`` that match all given ``FIELD=VALUE`` conditions
++
++The tool is read-only: it never creates or modifies the database file.
++"""
++
++import argparse
++import json
++import sys
++from typing import Any, Optional
++
++from .database import TinyDB
++
++
++class CLIError(Exception):
++    """
++    Raised when the command line arguments are invalid or the database cannot
++    be accessed. The error message is printed to stderr and the process exits
++    with status 2.
++    """
++
++
++def parse_value(value: str) -> Any:
++    """
++    Parse a ``FIELD=VALUE`` value string.
++
++    If the value is valid JSON, it is parsed as such (so ``30`` becomes an
++    integer, ``true`` becomes a boolean, ``["a"]`` becomes a list, etc.).
++    Otherwise, the value is treated as a plain string.
++
++    :param value: the value string to parse
++    :returns: the parsed value
++    """
++    try:
++        return json.loads(value)
++    except (json.JSONDecodeError, ValueError):
++        return value
++
++
++def get_field_value(doc: dict, field: str) -> Optional[Any]:
++    """
++    Get the value of a field from a document.
++
++    The field may be a dotted path into nested objects (e.g. ``address.city``).
++
++    :param doc: the document to extract the field value from
++    :param field: the field name, possibly a dotted path
++    :returns: the field value, or ``None`` if the field does not exist
++    """
++    parts = field.split('.')
++    current = doc
++
++    for part in parts:
++        if isinstance(current, dict) and part in current:
++            current = current[part]
++        else:
++            return None
++
++    return current
++
++
++def matches_conditions(doc: dict, conditions: list[tuple[str, Any]]) -> bool:
++    """
++    Check whether a document matches all given conditions.
++
++    :param doc: the document to check
++    :param conditions: a list of (field, value) tuples
++    :returns: ``True`` if the document matches all conditions
++    """
++    for field, expected_value in conditions:
++        actual_value = get_field_value(doc, field)
++        if actual_value != expected_value:
++            return False
++
++    return True
++
++
++def format_document(doc_id: str, doc: dict) -> dict:
++    """
++    Format a document for output by adding the ``_id`` field.
++
++    :param doc_id: the document ID (as stored in the JSON file, usually a string)
++    :param doc: the document data
++    :returns: a new dict with the document fields plus ``_id`` as an integer
++    """
++    result = {'_id': int(doc_id)}
++    result.update(doc)
++
++    return result
++
++
++def cmd_tables(db: TinyDB, args: argparse.Namespace) -> None:
++    """
++    Handle the ``tables`` command.
++
++    :param db: the database instance
++    :param args: the parsed command line arguments
++    """
++    tables = sorted(db.tables())
++    for table in tables:
++        print(table)
++
++
++def cmd_count(db: TinyDB, args: argparse.Namespace) -> None:
++    """
++    Handle the ``count`` command.
++
++    :param db: the database instance
++    :param args: the parsed command line arguments
++    """
++    table = db.table(args.table)
++    print(len(table))
++
++
++def cmd_dump(db: TinyDB, args: argparse.Namespace) -> None:
++    """
++    Handle the ``dump`` command.
++
++    :param db: the database instance
++    :param args: the parsed command line arguments
++    """
++    table = db.table(args.table)
++
++    # Read the raw table data to get document IDs as they are stored
++    tables_data = db.storage.read() or {}
++    table_data = tables_data.get(args.table, {})
++
++    # Sort by document ID (as integers) and format each document
++    documents = []
++    for doc_id, doc in sorted(table_data.items(), key=lambda x: int(x[0])):
++        documents.append(format_document(doc_id, doc))
++
++    print(json.dumps(documents))
++
++
++def cmd_find(db: TinyDB, args: argparse.Namespace) -> None:
++    """
++    Handle the ``find`` command.
++
++    :param db: the database instance
++    :param args: the parsed command line arguments
++    """
++    # Parse the conditions from FIELD=VALUE arguments
++    conditions = []
++    for arg in args.conditions:
++        if '=' not in arg:
++            raise CLIError(f'Invalid condition: {arg} (expected FIELD=VALUE)')
++
++        field, value_str = arg.split('=', 1)
++        value = parse_value(value_str)
++        conditions.append((field, value))
++
++    # Read the raw table data
++    tables_data = db.storage.read() or {}
++    table_data = tables_data.get(args.table, {})
++
++    # Filter and format documents
++    documents = []
++    for doc_id, doc in sorted(table_data.items(), key=lambda x: int(x[0])):
++        if matches_conditions(doc, conditions):
++            documents.append(format_document(doc_id, doc))
++
++    print(json.dumps(documents))
++
++
++def main(argv: Optional[list[str]] = None) -> int:
++    """
++    Main entry point for the CLI.
++
++    :param argv: command line arguments (defaults to sys.argv[1:])
++    :returns: exit code (0 for success, 2 for errors)
++    """
++    parser = argparse.ArgumentParser(
++        prog='python -m tinydb',
++        description='Inspect TinyDB database files (read-only)'
++    )
++    parser.add_argument('file', help='Path to the database file')
++
++    subparsers = parser.add_subparsers(dest='command', help='Command to run')
++    subparsers.required = True
++
++    # tables command
++    subparsers.add_parser('tables', help='Print all table names, one per line')
++
++    # count command
++    count_parser = subparsers.add_parser('count', help='Print the number of documents')
++    count_parser.add_argument('table', help='Table name')
++
++    # dump command
++    dump_parser = subparsers.add_parser('dump', help='Print documents as JSON array')
++    dump_parser.add_argument('table', help='Table name')
++
++    # find command
++    find_parser = subparsers.add_parser(
++        'find',
++        help='Find documents matching FIELD=VALUE conditions'
++    )
++    find_parser.add_argument('table', help='Table name')
++    find_parser.add_argument(
++        'conditions',
++        nargs='+',
++        metavar='FIELD=VALUE',
++        help='Conditions in FIELD=VALUE format (FIELD may be a dotted path)'
++    )
++
++    try:
++        args = parser.parse_args(argv)
++
++        # Open the database in read-only mode to ensure we never create or
++        # modify the file. The 'r' access mode prevents JSONStorage from
++        # calling touch() which would create the file if it doesn't exist.
++        db = TinyDB(args.file, access_mode='r')
++
++        try:
++            if args.command == 'tables':
++                cmd_tables(db, args)
++            elif args.command == 'count':
++                cmd_count(db, args)
++            elif args.command == 'dump':
++                cmd_dump(db, args)
++            elif args.command == 'find':
++                cmd_find(db, args)
++            else:
++                # This should not happen due to subparsers.required = True
++                raise CLIError(f'Unknown command: {args.command}')
++
++            return 0
++
++        finally:
++            db.close()
++
++    except FileNotFoundError as e:
++        print(f'Error: database file not found: {e.filename}', file=sys.stderr)
++        return 2
++
++    except json.JSONDecodeError as e:
++        print(f'Error: invalid JSON in database file: {e}', file=sys.stderr)
++        return 2
++
++    except CLIError as e:
++        print(f'Error: {e}', file=sys.stderr)
++        return 2
++
++    except Exception as e:
++        # Catch any other exceptions and report them
++        print(f'Error: {e}', file=sys.stderr)
++        return 2
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file
