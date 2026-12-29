@@ -8,3 +8,5 @@ machine's price spread over 3 years. Numbers and formulas: `results.md`.
 - `power/solo_run.json`: the trace shown in the video (Qwen4 Q4 alone on the easy task, 1 s nvidia-smi samples).
   Raw CSVs: `../24-claude-code-best-model/power/`.
 - Claude's cost per task: `cost_usd` in `../23-claude-code-quants/runs/claude/*/result.json` ($14.20 for 30 runs).
+
+The Mac mini's raw macmon log (`~/ai-lab-demo/25/` on the Mac) will be added here; its totals are in `results.md`.
