@@ -9,4 +9,6 @@ machine's price spread over 3 years. Numbers and formulas: `results.md`.
   Raw CSVs: `../24-claude-code-best-model/power/`.
 - Claude's cost per task: `cost_usd` in `../23-claude-code-quants/runs/claude/*/result.json` ($14.20 for 30 runs).
 
-The Mac mini's raw macmon log (`~/ai-lab-demo/25/` on the Mac) will be added here; its totals are in `results.md`.
+`mac/`: the Mac mini run. `mac25.sh` serves Qwen4 Q4, logs 120 s idle, then one scored run of t05_trace with macmon
+every 1 s (`power/*.jsonl`, `sys_power` = whole machine, `all_power` = chip); `runs/q4p/` is the scored run
+(transcript left out). Totals in `results.md`.
