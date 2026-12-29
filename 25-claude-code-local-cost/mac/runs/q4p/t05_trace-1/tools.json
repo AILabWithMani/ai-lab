@@ -1,0 +1,30 @@
+{
+ "steps": 34,
+ "calls": {
+  "Bash": 29,
+  "Read": 3,
+  "Edit": 2
+ },
+ "tool_errors": 4,
+ "errors_by_tool": {
+  "Bash": 4
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n\n\ndef test_insert_multiple_with_ids(db: TinyDB):\n    db.drop_tables()\n\n    # Insert multiple from list\n    assert db.insert_multiple([{'int': 1, 'char': 'a'},\n                               {'int': 1, 'char': 'b'},\n                               {'int': 1, 'char': 'c'}]) == [1, 2, 3]\n\n\nd"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 2, in <module>\nImportError: cannot import name 'Document' from 'tinydb' (/private/var/folders/jn/bdxlqg85615g86yplt_k07rr0000gn/T/ailab23-q4p-t05_trace-1-bpr9ab_y/repo/tinydb/__init__.py)"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n(eval):1: command not found: pip"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n/Users/mani/ai-lab-demo/25/.venv/bin/python: No module named pip"
+  }
+ ]
+}
