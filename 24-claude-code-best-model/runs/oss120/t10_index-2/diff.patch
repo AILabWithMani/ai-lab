@@ -1,0 +1,23 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..baf5f8b 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -13,7 +13,8 @@ from typing import (
+     overload
+ )
+ 
+-from .queries import QueryLike
++from .queries import QueryLike, QueryInstance
++from .utils import freeze
+ from .storages import Storage
+ from .utils import LRUCache
+ 
+@@ -107,6 +108,8 @@ class Table:
+         self._name = name
+         self._query_cache: LRUCache[QueryLike, list[Document]] \
+             = self.query_cache_class(capacity=cache_size)
++        # Indexes: mapping field path (tuple) to value -> set of doc IDs
++        self._indexes: dict[tuple, dict[Any, set[int]]] = {}
+ 
+         self._next_id: Optional[int] = None
+         # Only persist a brand-new empty table. Never clear existing documents

@@ -1,0 +1,38 @@
+{
+ "steps": 45,
+ "calls": {
+  "TaskStop": 1,
+  "Agent": 1,
+  "Bash": 11,
+  "Read": 26,
+  "SendMessage": 4,
+  "ListAgents": 2
+ },
+ "tool_errors": 5,
+ "errors_by_tool": {
+  "TaskStop": 1,
+  "Read": 4
+ },
+ "errors": [
+  {
+   "tool": "TaskStop",
+   "error": "<tool_use_error>No task found with ID: hook</tool_use_error>"
+  },
+  {
+   "tool": "Read",
+   "error": "File content (49727 tokens) exceeds maximum allowed tokens (25000). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. Even with allow_large, this is more than fits in the context you have left this turn (other lar"
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-cnq4-t01_hooks-1-zvr7qax1/repo."
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-cnq4-t01_hooks-1-zvr7qax1/repo."
+  },
+  {
+   "tool": "Read",
+   "error": "File content (496.7KB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. Even with allow_large, this is more than fits in the context you have left this turn (other large read"
+  }
+ ]
+}

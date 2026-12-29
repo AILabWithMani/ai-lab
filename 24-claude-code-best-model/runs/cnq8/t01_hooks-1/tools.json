@@ -1,0 +1,19 @@
+{
+ "steps": 35,
+ "calls": {
+  "TaskStop": 1,
+  "Bash": 2,
+  "Read": 25,
+  "Edit": 7
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "TaskStop": 1
+ },
+ "errors": [
+  {
+   "tool": "TaskStop",
+   "error": "<tool_use_error>No task found with ID: Explore</tool_use_error>"
+  }
+ ]
+}

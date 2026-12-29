@@ -1,0 +1,22 @@
+{
+ "steps": 7,
+ "calls": {
+  "Read": 5,
+  "Bash": 1,
+  "Write": 1
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Read": 2
+ },
+ "errors": [
+  {
+   "tool": "Read",
+   "error": "EISDIR: illegal operation on a directory, read '/home/mani/ai-lab-demo/23/cc-home-local/projects/-tmp-ailab23-oss120-t10-index-1-aaklm2xj-repo'"
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t10_index-1-aaklm2xj/repo."
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "arm": "oss120",
+ "task": "t01_hooks",
+ "trial": 1,
+ "passed": false,
+ "wall_s": 1800.1,
+ "timed_out": true,
+ "limit_s": 1800,
+ "model": "gpt-oss-120b",
+ "turns": null,
+ "steps": 60,
+ "tool_errors": 9,
+ "errors_by_tool": {
+  "Read": 2,
+  "Edit": 7
+ },
+ "cost_usd": null,
+ "usage": null,
+ "agent_says_done": false
+}

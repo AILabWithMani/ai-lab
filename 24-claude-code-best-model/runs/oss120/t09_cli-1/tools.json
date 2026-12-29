@@ -1,0 +1,26 @@
+{
+ "steps": 16,
+ "calls": {
+  "Read": 6,
+  "Bash": 7,
+  "Write": 3
+ },
+ "tool_errors": 3,
+ "errors_by_tool": {
+  "Read": 3
+ },
+ "errors": [
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t09_cli-1-dv0h7n4v/repo."
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t09_cli-1-dv0h7n4v/repo."
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t09_cli-1-dv0h7n4v/repo."
+  }
+ ]
+}

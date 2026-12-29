@@ -1,0 +1,17 @@
+......F                                                                  [100%]
+=================================== FAILURES ===================================
+_________________________________ test_errors __________________________________
+
+dbfile = '/tmp/pytest-of-mani/pytest-1387/test_errors0/people.json'
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1387/test_errors0')
+
+    def test_errors(dbfile, tmp_path):
+        missing = str(tmp_path / 'missing.json')
+        p = cli(missing, 'tables')
+>       assert p.returncode == 2 and p.stderr.strip()
+E       AssertionError: assert (0 == 2)
+E        +  where 0 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'tinydb', '/tmp/pytest-of-mani/pytest-1387/test_errors0/missing.json', 'tables'], returncode=0, stdout='', stderr='').returncode
+
+hidden_t09_cli.py:82: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t09_cli.py::test_errors - AssertionError: assert (0 == 2)

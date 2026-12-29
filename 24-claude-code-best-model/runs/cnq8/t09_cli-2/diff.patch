@@ -1,0 +1,220 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..8e84b01
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,214 @@
++"""
++Command-line interface for TinyDB.
++
++Usage:
++    python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables              Print table names, one per line, sorted.
++    count TABLE         Print the number of documents in TABLE.
++    dump TABLE          Print the table's documents as a JSON array.
++    find TABLE FIELD=VALUE [FIELD=VALUE ...]
++                        Print documents matching all given field=value pairs.
++
++Options:
++    FILE                Path to the TinyDB JSON file.
++"""
++
++import json
++import sys
++from typing import Any
++
++
++def parse_value(value: str) -> Any:
++    """
++    Parse a value as JSON if valid, otherwise return as string.
++
++    :param value: The string value to parse.
++    :returns: Parsed JSON value or the original string.
++    """
++    try:
++        return json.loads(value)
++    except (json.JSONDecodeError, ValueError):
++        return value
++
++
++def get_nested_field(doc: dict, path: str) -> Any:
++    """
++    Get a nested field value from a document using dotted path.
++
++    :param doc: The document dictionary.
++    :param path: The dotted path to the field (e.g., 'address.city').
++    :returns: The field value or None if not found.
++    """
++    keys = path.split('.')
++    value = doc
++    for key in keys:
++        if isinstance(value, dict) and key in value:
++            value = value[key]
++        else:
++            return None
++    return value
++
++
++def cmd_tables(db: dict) -> int:
++    """
++    Print table names, one per line, sorted.
++
++    :param db: The database dictionary.
++    :returns: Exit code (0 for success).
++    """
++    tables = sorted(db.keys())
++    for table in tables:
++        print(table)
++    return 0
++
++
++def cmd_count(db: dict, table_name: str) -> int:
++    """
++    Print the number of documents in a table.
++
++    :param db: The database dictionary.
++    :param table_name: The name of the table.
++    :returns: Exit code (0 for success).
++    """
++    table = db.get(table_name, {})
++    print(len(table))
++    return 0
++
++
++def cmd_dump(db: dict, table_name: str) -> int:
++    """
++    Print the table's documents as a JSON array.
++
++    :param db: The database dictionary.
++    :param table_name: The name of the table.
++    :returns: Exit code (0 for success).
++    """
++    table = db.get(table_name, {})
++    documents = []
++
++    # Sort by document ID (convert keys to int for proper numeric sorting)
++    for doc_id in sorted(table.keys(), key=lambda x: int(x) if x.isdigit() else 0):
++        doc = table[doc_id]
++        # Create a copy with _id added
++        doc_with_id = dict(doc)
++        doc_with_id['_id'] = int(doc_id) if doc_id.isdigit() else doc_id
++        documents.append(doc_with_id)
++
++    print(json.dumps(documents, indent=2))
++    return 0
++
++
++def cmd_find(db: dict, table_name: str, conditions: list) -> int:
++    """
++    Print documents matching all given field=value conditions.
++
++    :param db: The database dictionary.
++    :param table_name: The name of the table.
++    :param conditions: List of 'FIELD=VALUE' condition strings.
++    :returns: Exit code (0 for success).
++    """
++    table = db.get(table_name, {})
++    matching_docs = []
++
++    # Parse conditions into field-value pairs
++    parsed_conditions = []
++    for cond in conditions:
++        if '=' not in cond:
++            print(f"Error: Invalid condition format: {cond}", file=sys.stderr)
++            return 2
++        field, value = cond.split('=', 1)
++        parsed_conditions.append((field, parse_value(value)))
++
++    # Sort by document ID
++    for doc_id in sorted(table.keys(), key=lambda x: int(x) if x.isdigit() else 0):
++        doc = table[doc_id]
++        match = True
++
++        for field, expected_value in parsed_conditions:
++            actual_value = get_nested_field(doc, field)
++            if actual_value != expected_value:
++                match = False
++                break
++
++        if match:
++            doc_with_id = dict(doc)
++            doc_with_id['_id'] = int(doc_id) if doc_id.isdigit() else doc_id
++            matching_docs.append(doc_with_id)
++
++    print(json.dumps(matching_docs, indent=2))
++    return 0
++
++
++def main() -> int:
++    """
++    Main entry point for the CLI.
++
++    :returns: Exit code (0 for success, 2 for errors).
++    """
++    if len(sys.argv) < 3:
++        print("Error: Too few arguments", file=sys.stderr)
++        print(__doc__.strip(), file=sys.stderr)
++        return 2
++
++    filepath = sys.argv[1]
++    command = sys.argv[2].lower()
++
++    # Validate command
++    valid_commands = ['tables', 'count', 'dump', 'find']
++    if command not in valid_commands:
++        print(f"Error: Unknown command: {command}", file=sys.stderr)
++        print(f"Valid commands: {', '.join(valid_commands)}", file=sys.stderr)
++        return 2
++
++    # Read the database file (read-only)
++    try:
++        with open(filepath, 'r', encoding='utf-8') as f:
++            db = json.load(f)
++    except FileNotFoundError:
++        print(f"Error: File not found: {filepath}", file=sys.stderr)
++        return 2
++    except json.JSONDecodeError as e:
++        print(f"Error: Invalid JSON in file: {e}", file=sys.stderr)
++        return 2
++    except IOError as e:
++        print(f"Error: Cannot read file: {e}", file=sys.stderr)
++        return 2
++
++    # Ensure db is a dict
++    if not isinstance(db, dict):
++        print("Error: Database file must contain a JSON object", file=sys.stderr)
++        return 2
++
++    # Execute command
++    if command == 'tables':
++        return cmd_tables(db)
++
++    elif command == 'count':
++        if len(sys.argv) < 4:
++            print("Error: count requires a table name", file=sys.stderr)
++            return 2
++        table_name = sys.argv[3]
++        return cmd_count(db, table_name)
++
++    elif command == 'dump':
++        if len(sys.argv) < 4:
++            print("Error: dump requires a table name", file=sys.stderr)
++            return 2
++        table_name = sys.argv[3]
++        return cmd_dump(db, table_name)
++
++    elif command == 'find':
++        if len(sys.argv) < 5:
++            print("Error: find requires a table name and at least one FIELD=VALUE condition", file=sys.stderr)
++            return 2
++        table_name = sys.argv[3]
++        conditions = sys.argv[4:]
++        return cmd_find(db, table_name, conditions)
++
++    return 2
++
++
++if __name__ == '__main__':
++    sys.exit(main())

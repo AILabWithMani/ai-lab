@@ -1,0 +1,79 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..78c29b3 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -33,6 +33,33 @@ class Document(dict):
+         self.doc_id = doc_id
+ 
+ 
++def _copy_tables(tables: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
++    """
++    Return a copy of the database state that shares no mutable objects with it.
++
++    Storages are free to hand out references to their own state instead of a
++    fresh object graph (``MemoryStorage`` and ``CachingMiddleware`` do), so a
++    caller that mutates what ``read()`` returned may well be mutating the
++    storage itself. Copying every document into its own dict lets an operation
++    work on its own snapshot and only commit it back to the storage once it has
++    succeeded as a whole.
++
++    Nested containers are shared with the original data, so operations that
++    mutate those in place still need to be careful; copying documents one level
++    deep keeps this cheap for the common case of flat documents.
++
++    :param tables: The database state as returned by a storage.
++    """
++
++    return {
++        table_name: {
++            doc_id: dict(document)
++            for doc_id, document in table.items()
++        }
++        for table_name, table in tables.items()
++    }
++
++
+ class Table:
+     """
+     Represents a single TinyDB table.
+@@ -855,18 +882,23 @@ class Table:
+         document class, as the table data will *not* be returned to the user.
+         """
+ 
+-        # Inserting a document computes the next document ID *before*
+-        # the table update runs, so a failure anywhere in this method
+-        # (the updater, or converting and writing back the data) would
+-        # leave the cached ID counter out of sync with the actual table
+-        # contents. Reset it on any exception so the next insert derives
+-        # the ID from the table's actual contents again (see issue #657).
++        # A storage may hand out references to its own state: ``MemoryStorage``
++        # and ``CachingMiddleware`` return the very dict they keep around, while
++        # e.g. ``JSONStorage`` builds a fresh object graph on every read. The
++        # updater mutates the documents in place, so working on those references
++        # directly would apply changes to live storage state that a later
++        # exception can no longer undo - the aborted update would silently stick
++        # around until the next read. Snapshot the data first and only hand the
++        # copy to the updater, so nothing is written back unless the whole
++        # operation succeeded.
+         try:
+             tables = self._storage.read()
+ 
+             if tables is None:
+                 # The database is empty
+                 tables = {}
++            else:
++                tables = _copy_tables(tables)
+ 
+             try:
+                 raw_table = tables[self.name]
+@@ -897,6 +929,10 @@ class Table:
+             # Write the newly updated data back to the storage
+             self._storage.write(tables)
+         except BaseException:
++            # A failure anywhere in this method (the updater, or converting and
++            # writing back the data) can leave the cached ID counter out of sync
++            # with the actual table contents. Reset it so the next insert derives
++            # the ID from the table's real contents again (see issue #657).
+             self._next_id = None
+             raise
+ 

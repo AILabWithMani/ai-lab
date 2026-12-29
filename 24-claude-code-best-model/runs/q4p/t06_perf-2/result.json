@@ -1,0 +1,17 @@
+{
+ "arm": "q4p",
+ "task": "t06_perf",
+ "trial": 2,
+ "passed": false,
+ "wall_s": 1800.1,
+ "timed_out": true,
+ "limit_s": 1800,
+ "model": "qwen4-35b-a3b",
+ "turns": null,
+ "steps": 34,
+ "tool_errors": 0,
+ "errors_by_tool": {},
+ "cost_usd": null,
+ "usage": null,
+ "agent_says_done": false
+}

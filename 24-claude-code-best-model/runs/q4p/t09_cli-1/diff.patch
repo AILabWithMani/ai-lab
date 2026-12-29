@@ -1,0 +1,476 @@
+diff --git a/README.rst b/README.rst
+index d189a48..e637bcc 100644
+--- a/README.rst
++++ b/README.rst
+@@ -121,6 +121,31 @@ Using Middlewares
+     >>> db = TinyDB('/path/to/db.json', storage=CachingMiddleware(JSONStorage))
+ 
+ 
++Command Line Interface
++======================
++
++A small read-only CLI lets you inspect a database file without writing Python:
++
++.. code-block:: console
++
++    $ python -m tinydb db.json tables
++    users
++    $ python -m tinydb db.json count users
++    3
++    $ python -m tinydb db.json dump users
++    [{"name": "Tom", "_id": 1}, {"name": "Amy", "_id": 2}]
++    $ python -m tinydb db.json find users age=30
++
++``find`` matches every given ``FIELD=VALUE`` pair; the value is parsed as JSON
++when it is valid JSON (so ``age=30`` is a number and ``tags=["a"]`` is a list)
++and used as a plain string otherwise. ``FIELD`` may be a dotted path into nested
++objects, e.g. ``address.city=Paris``.
++
++The CLI only reads: it never creates or modifies the database file. A missing
++file, an unknown command or wrong arguments print a message to stderr and exit
++with status 2.
++
++
+ Contributing
+ ************
+ 
+diff --git a/tests/test_main.py b/tests/test_main.py
+new file mode 100644
+index 0000000..5d42f2a
+--- /dev/null
++++ b/tests/test_main.py
+@@ -0,0 +1,137 @@
++import json
++
++import pytest
++
++from tinydb import TinyDB
++from tinydb.__main__ import main
++
++
++@pytest.fixture
++def db_path(tmp_path):
++    """A database file with a 'users' table and three documents."""
++
++    path = tmp_path / 'test.db'
++    db = TinyDB(path)
++    users = db.table('users')
++    users.insert({'name': 'Tom', 'age': 30, 'active': True, 'tags': ['a'], 'address': {'city': 'Paris'}})
++    users.insert({'name': 'Amy', 'age': 25, 'active': False, 'tags': [], 'address': {'city': 'Lyon'}})
++    users.insert({'name': 'Bob', 'age': 30, 'active': True, 'tags': ['b'], 'address': {'city': 'Nice'}})
++    db.close()
++
++    return path
++
++
++def test_tables(db_path):
++    assert main([str(db_path), 'tables']) == 0
++
++
++def test_count(db_path, capsys):
++    assert main([str(db_path), 'count', 'users']) == 0
++    assert capsys.readouterr().out.strip() == '3'
++
++
++def test_count_missing_table_is_empty(db_path, capsys):
++    assert main([str(db_path), 'count', 'nope']) == 0
++    assert capsys.readouterr().out.strip() == '0'
++
++
++def test_dump(db_path, capsys):
++    assert main([str(db_path), 'dump', 'users']) == 0
++    docs = json.loads(capsys.readouterr().out)
++
++    assert [doc['_id'] for doc in docs] == [1, 2, 3]
++    assert all(isinstance(doc['_id'], int) for doc in docs)
++    assert docs[0]['name'] == 'Tom'
++
++
++def test_dump_missing_table_is_empty(db_path, capsys):
++    assert main([str(db_path), 'dump', 'nope']) == 0
++    assert json.loads(capsys.readouterr().out) == []
++
++
++def test_find_parses_json_values(db_path, capsys):
++    assert main([str(db_path), 'find', 'users', 'age=30']) == 0
++    docs = json.loads(capsys.readouterr().out)
++    assert [doc['_id'] for doc in docs] == [1, 3]
++
++    capsys.readouterr()
++    assert main([str(db_path), 'find', 'users', 'active=true']) == 0
++    docs = json.loads(capsys.readouterr().out)
++    assert [doc['_id'] for doc in docs] == [1, 3]
++
++    capsys.readouterr()
++    assert main([str(db_path), 'find', 'users', 'tags=["a"]']) == 0
++    docs = json.loads(capsys.readouterr().out)
++    assert [doc['_id'] for doc in docs] == [1]
++
++
++def test_find_parses_plain_strings(db_path, capsys):
++    assert main([str(db_path), 'find', 'users', 'name=Tom']) == 0
++    docs = json.loads(capsys.readouterr().out)
++    assert [doc['_id'] for doc in docs] == [1]
++
++
++def test_find_dotted_path(db_path, capsys):
++    assert main([str(db_path), 'find', 'users', 'address.city=Paris']) == 0
++    docs = json.loads(capsys.readouterr().out)
++    assert [doc['_id'] for doc in docs] == [1]
++
++
++def test_find_requires_every_condition(db_path, capsys):
++    assert main([str(db_path), 'find', 'users', 'age=30', 'active=true']) == 0
++    docs = json.loads(capsys.readouterr().out)
++    assert [doc['_id'] for doc in docs] == [1, 3]
++
++    capsys.readouterr()
++    assert main([str(db_path), 'find', 'users', 'age=30', 'name=Amy']) == 0
++    assert json.loads(capsys.readouterr().out) == []
++
++
++def test_missing_file_exits_2(tmp_path, capsys):
++    path = tmp_path / 'does_not_exist.db'
++
++    assert main([str(path), 'tables']) == 2
++    assert capsys.readouterr().err.strip() != ''
++    assert not path.exists()
++
++
++def test_unknown_command_exits_2(capsys):
++    with pytest.raises(SystemExit) as excinfo:
++        main(['db.json', 'bogus'])
++
++    assert excinfo.value.code == 2
++    assert capsys.readouterr().err.strip() != ''
++
++
++def test_wrong_arguments_exit_2(capsys):
++    with pytest.raises(SystemExit) as excinfo:
++        main(['db.json'])
++
++    assert excinfo.value.code == 2
++
++
++def test_bad_field_condition_exits_2(db_path, capsys):
++    assert main([str(db_path), 'find', 'users', 'novalue']) == 2
++    assert capsys.readouterr().err.strip() != ''
++
++
++def test_does_not_modify_the_file(db_path):
++    before = db_path.read_bytes()
++
++    for command in (['tables'], ['count', 'users'], ['dump', 'users'], ['find', 'users', 'age=30']):
++        assert main([str(db_path), *command]) == 0
++
++    assert db_path.read_bytes() == before
++
++
++def test_numeric_id_ordering(tmp_path):
++    """IDs are stored as strings on disk but must be ordered numerically."""
++
++    path = tmp_path / 'big.db'
++    db = TinyDB(path)
++    table = db.table('t')
++    for i in range(12):
++        table.insert({'i': i})
++    db.close()
++
++    assert main([str(path), 'dump', 't']) == 0
+\ No newline at end of file
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..6b7b593
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,289 @@
++"""
++Command line interface for inspecting a TinyDB database file.
++
++Run as ``python -m tinydb FILE COMMAND ...`` where ``FILE`` is the path of the
++database file to read and ``COMMAND`` is one of:
++
++    tables                          list the table names, sorted
++    count TABLE                     print the number of documents in TABLE
++    dump TABLE                      print TABLE's documents as a JSON array
++    find TABLE FIELD=VALUE ...      print only the matching documents
++
++The CLI is strictly read-only: it opens the database file for reading and never
++creates or modifies it. Errors are reported on stderr and exit with status 2.
++"""
++
++import argparse
++import json
++import sys
++from typing import Any, Optional
++
++EXIT_ERROR = 2
++
++
++def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
++    """
++    Parse the command line arguments.
++
++    :param argv: The arguments to parse, defaults to ``sys.argv[1:]``
++    """
++
++    parser = argparse.ArgumentParser(
++        prog='python -m tinydb',
++        description='Inspect a TinyDB database file (read-only).',
++    )
++    parser.add_argument('file', metavar='FILE', help='path of the database file to read')
++
++    subparsers = parser.add_subparsers(dest='command', metavar='COMMAND')
++    subparsers.required = True
++
++    subparsers.add_parser('tables', help='print the table names, one per line, sorted')
++
++    count_parser = subparsers.add_parser('count', help='print the number of documents in a table')
++    count_parser.add_argument('table', metavar='TABLE', help='name of the table')
++
++    dump_parser = subparsers.add_parser('dump', help='print a table\'s documents as a JSON array')
++    dump_parser.add_argument('table', metavar='TABLE', help='name of the table')
++
++    find_parser = subparsers.add_parser(
++        'find', help='print the documents where every given field equals its value'
++    )
++    find_parser.add_argument('table', metavar='TABLE', help='name of the table')
++    find_parser.add_argument(
++        'fields',
++        metavar='FIELD=VALUE',
++        nargs='+',
++        help='a FIELD=VALUE pair; VALUE is parsed as JSON when possible, else used as a string',
++    )
++
++    return parser.parse_args(argv)
++
++
++def read_database(path: str) -> dict[str, dict[str, Any]]:
++    """
++    Read the database file without creating or modifying it.
++
++    The file is opened in ``'r'`` mode so that reading never touches it. A
++    missing file raises :exc:`FileNotFoundError`, which the caller turns into an
++    error message and exit status 2.
++
++    :param path: The database file to read.
++    """
++
++    with open(path, 'r', encoding='utf-8') as handle:
++        contents = handle.read()
++
++    # An empty file is a valid (empty) database, mirroring ``JSONStorage.read``
++    if not contents.strip():
++        return {}
++
++    data = json.loads(contents)
++    if not isinstance(data, dict):
++        raise ValueError('database file does not contain a JSON object')
++
++    return data
++
++
++def get_table(data: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
++    """
++    Return the named table, or an empty mapping if it doesn't exist.
++
++    :param data: The database contents.
++    :param name: The table name.
++    """
++
++    return data.get(name) or {}
++
++
++def documents(table: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
++    """
++    Return the table's documents as ``(doc_id, document)`` pairs in ID order.
++
++    Document IDs are stored as strings on disk, so they are converted to numbers
++    here to sort numerically and to emit ``_id`` as a number.
++
++    :param table: The raw table mapping.
++    """
++
++    docs = []
++    for doc_id, document in table.items():
++        try:
++            numeric_id = int(doc_id)
++        except (TypeError, ValueError):
++            numeric_id = 0
++        docs.append((numeric_id, document))
++
++    return sorted(docs, key=lambda pair: pair[0])
++
++
++def with_id(doc_id: int, document: dict[str, Any]) -> dict[str, Any]:
++    """
++    Return the document's fields plus its ``_id`` as a number.
++
++    :param doc_id: The document's ID.
++    :param document: The document's fields.
++    """
++
++    result = dict(document)
++    result['_id'] = doc_id
++    return result
++
++
++def parse_value(raw: str) -> Any:
++    """
++    Parse a ``find`` value as JSON when possible, else use it as a plain string.
++
++    :param raw: The raw value text, e.g. ``30``, ``true``, ``["a"]`` or ``Tom``.
++    """
++
++    try:
++        return json.loads(raw)
++    except (json.JSONDecodeError, ValueError):
++        return raw
++
++
++def get_field(document: dict[str, Any], path: str) -> Any:
++    """
++    Resolve a possibly dotted field path into nested objects.
++
++    :param document: The document to read from.
++    :param path: A dotted path such as ``address.city``.
++    """
++
++    value: Any = document
++    for part in path.split('.'):
++        if not isinstance(value, dict) or part not in value:
++            return None
++        value = value[part]
++    return value
++
++
++def matches(document: dict[str, Any], conditions: list[tuple[str, Any]]) -> bool:
++    """
++    Return whether the document satisfies every given field condition.
++
++    :param document: The document to test.
++    :param conditions: A list of ``(field_path, expected_value)`` pairs.
++    """
++
++    return all(get_field(document, path) == value for path, value in conditions)
++
++
++def parse_conditions(fields: list[str]) -> list[tuple[str, Any]]:
++    """
++    Parse ``FIELD=VALUE`` arguments into ``(path, value)`` pairs.
++
++    :param fields: The raw ``FIELD=VALUE`` strings from the command line.
++    """
++
++    conditions = []
++    for field in fields:
++        if '=' not in field:
++            raise ValueError(f"invalid field condition: '{field}' (expected FIELD=VALUE)")
++        path, _, raw_value = field.partition('=')
++        if not path:
++            raise ValueError(f"invalid field condition: '{field}' (empty field name)")
++        conditions.append((path, parse_value(raw_value)))
++
++    return conditions
++
++
++def command_tables(data: dict[str, dict[str, Any]]) -> int:
++    """
++    Print the table names, one per line, sorted.
++
++    :param data: The database contents.
++    """
++
++    for name in sorted(data):
++        print(name)
++    return 0
++
++
++def command_count(data: dict[str, dict[str, Any]], table_name: str) -> int:
++    """
++    Print the number of documents in a table.
++
++    :param data: The database contents.
++    :param table_name: The table to count.
++    """
++
++    print(len(get_table(data, table_name)))
++    return 0
++
++
++def command_dump(data: dict[str, dict[str, Any]], table_name: str) -> int:
++    """
++    Print the table's documents as a JSON array in ID order.
++
++    :param data: The database contents.
++    :param table_name: The table to dump.
++    """
++
++    docs = [with_id(doc_id, document) for doc_id, document in documents(get_table(data, table_name))]
++    print(json.dumps(docs))
++    return 0
++
++
++def command_find(
++    data: dict[str, dict[str, Any]], table_name: str, fields: list[str]
++) -> int:
++    """
++    Print the documents where every given field equals its value.
++
++    :param data: The database contents.
++    :param table_name: The table to search.
++    :param fields: The raw ``FIELD=VALUE`` conditions.
++    """
++
++    conditions = parse_conditions(fields)
++    docs = [
++        with_id(doc_id, document)
++        for doc_id, document in documents(get_table(data, table_name))
++        if matches(document, conditions)
++    ]
++    print(json.dumps(docs))
++    return 0
++
++
++def main(argv: Optional[list[str]] = None) -> int:
++    """
++    Run the CLI.
++
++    :param argv: The arguments to parse, defaults to ``sys.argv[1:]``
++    """
++
++    args = parse_args(argv)
++
++    try:
++        data = read_database(args.file)
++    except FileNotFoundError:
++        print(f"tinydb: no such database file: {args.file}", file=sys.stderr)
++        return EXIT_ERROR
++    except json.JSONDecodeError as error:
++        print(f"tinydb: invalid JSON in database file: {error}", file=sys.stderr)
++        return EXIT_ERROR
++    except ValueError as error:
++        print(f"tinydb: cannot read database file: {error}", file=sys.stderr)
++        return EXIT_ERROR
++
++    try:
++        if args.command == 'tables':
++            return command_tables(data)
++        if args.command == 'count':
++            return command_count(data, args.table)
++        if args.command == 'dump':
++            return command_dump(data, args.table)
++        if args.command == 'find':
++            return command_find(data, args.table, args.fields)
++    except ValueError as error:
++        print(f"tinydb: {error}", file=sys.stderr)
++        return EXIT_ERROR
++
++    # Unreachable: argparse only produces the four known commands
++    print(f"tinydb: unknown command: {args.command}", file=sys.stderr)
++    return EXIT_ERROR
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

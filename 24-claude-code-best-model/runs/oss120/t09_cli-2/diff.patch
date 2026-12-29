@@ -1,0 +1,8 @@
+diff --git a/testdb.json b/testdb.json
+new file mode 100644
+index 0000000..92a072e
+--- /dev/null
++++ b/testdb.json
+@@ -0,0 +1 @@
++{"_default": {"1": {"name": "Alice", "age": 30, "active": true, "address": {"city": "Paris"}, "tags": ["a"]}, "2": {"name": "Bob", "age": 25, "active": false, "address": {"city": "London"}, "tags": []}}}
+\ No newline at end of file

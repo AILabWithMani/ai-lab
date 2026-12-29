@@ -1,0 +1,49 @@
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..16f7475 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -105,6 +105,18 @@ class CachingMiddleware(Middleware):
+         # Return the cached data
+         return self.cache
+ 
++    def read_without_cache(self):
++        """
++        Read data directly from storage without using the cache.
++
++        This is useful when you need to ensure you're getting fresh data
++        and bypass any potentially stale cached state.
++        """
++        if self._closed:
++            raise ValueError('I/O operation on closed storage')
++
++        return self.storage.read()
++
+     def write(self, data):
+         if self._closed:
+             raise ValueError('I/O operation on closed storage')
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..c9a212d 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -862,7 +862,20 @@ class Table:
+         # contents. Reset it on any exception so the next insert derives
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+-            tables = self._storage.read()
++            # Flush any pending writes to ensure we read fresh data from storage.
++            # This is important for middlewares like CachingMiddleware that may
++            # have cached data that doesn't reflect recent writes. We flush first
++            # to ensure the storage is in a consistent state, then read fresh data.
++            if hasattr(self._storage, 'flush'):
++                self._storage.flush()
++
++            # Read fresh data from storage, bypassing any read cache.
++            # Some middlewares (like CachingMiddleware) have a method to read
++            # directly from storage without using the cache.
++            if hasattr(self._storage, 'read_without_cache'):
++                tables = self._storage.read_without_cache()
++            else:
++                tables = self._storage.read()
+ 
+             if tables is None:
+                 # The database is empty

@@ -1,0 +1,19 @@
+{
+ "arm": "cnq8",
+ "task": "t01_hooks",
+ "trial": 1,
+ "passed": false,
+ "wall_s": 1800.1,
+ "timed_out": true,
+ "limit_s": 1800,
+ "model": "qwen3-coder-next",
+ "turns": null,
+ "steps": 35,
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "TaskStop": 1
+ },
+ "cost_usd": null,
+ "usage": null,
+ "agent_says_done": false
+}

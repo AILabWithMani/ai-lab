@@ -1,0 +1,332 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..64edfb6
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,10 @@
++"""
++Entry point for ``python -m tinydb``.
++"""
++
++import sys
++
++from .cli import main
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file
+diff --git a/tinydb/cli.py b/tinydb/cli.py
+new file mode 100644
+index 0000000..44f4fea
+--- /dev/null
++++ b/tinydb/cli.py
+@@ -0,0 +1,308 @@
++"""
++Contains a small read-only command line interface for inspecting a database
++file.
++
++Run it as::
++
++    python -m tinydb FILE COMMAND ...
++
++The tool never creates or modifies the file: it reads the storage in ``'r'``
++access mode and prints the result. Errors are reported on stderr with exit
++status 2.
++"""
++
++import json
++import sys
++from typing import Any, Optional
++
++__all__ = ('main',)
++
++#: Exit status used for all user errors
++EXIT_ERROR = 2
++
++USAGE = """usage: python -m tinydb FILE COMMAND ...
++
++Commands:
++  tables                                list the table names, one per line
++  count TABLE                           print the number of documents in TABLE
++  dump TABLE                            print TABLE's documents as a JSON array
++  find TABLE FIELD=VALUE [FIELD=VALUE]  print matching documents as a JSON array
++"""
++
++
++class CLIError(Exception):
++    """
++    An error that should be reported to the user without a traceback.
++    """
++
++
++def parse_value(raw: str) -> Any:
++    """
++    Parse the ``VALUE`` part of a ``FIELD=VALUE`` argument.
++
++    The value is parsed as JSON when it is valid JSON, so ``30`` becomes a
++    number, ``true`` a bool and ``[\"a\"]`` a list. Anything that isn't valid
++    JSON stays a plain string.
++
++    :param raw: the unparsed value
++    """
++
++    try:
++        return json.loads(raw)
++    except (ValueError, TypeError):
++        return raw
++
++
++def resolve(document: dict, path: str) -> tuple[bool, Any]:
++    """
++    Resolve a possibly dotted ``path`` inside ``document``.
++
++    :param document: the document to look into
++    :param path: a field name, possibly containing dots for nested objects
++
++    :return: a ``(found, value)`` tuple. ``found`` is ``False`` when any part
++             of the path is missing, which lets a missing field simply not
++             match instead of raising.
++    """
++
++    current = document
++    for part in path.split('.'):
++        if not isinstance(current, dict) or part not in current:
++            return False, None
++        current = current[part]
++
++    return True, current
++
++
++def parse_criteria(pairs: list[str]) -> list[tuple[str, Any]]:
++    """
++    Turn ``FIELD=VALUE`` arguments into ``(path, value)`` pairs.
++
++    :param pairs: the raw command line arguments
++    """
++
++    criteria = []
++    for pair in pairs:
++        field, separator, value = pair.partition('=')
++        if not separator or not field:
++            raise CLIError(f'invalid argument {pair!r}: expected FIELD=VALUE')
++
++        criteria.append((field, parse_value(value)))
++
++    return criteria
++
++
++def read_state(path: str) -> dict[str, dict[str, Any]]:
++    """
++    Read the database file without ever writing to it.
++
++    The file is opened in ``'r'`` mode, so a missing file is an error and
++    nothing can be modified here even by accident.
++
++    :param path: the database file to read
++    """
++
++    try:
++        handle = open(path, 'r', encoding='utf-8')
++    except FileNotFoundError:
++        raise CLIError(f'no such file: {path}')
++    except OSError as error:
++        raise CLIError(f'cannot read {path}: {error.strerror or error}')
++
++    try:
++        contents = handle.read()
++    finally:
++        handle.close()
++
++    if not contents.strip():
++        # An empty file means an uninitialized database, which has no tables
++        return {}
++
++    try:
++        state = json.loads(contents)
++    except ValueError as error:
++        raise CLIError(f'{path} is not a valid TinyDB file: {error}')
++
++    if not isinstance(state, dict):
++        raise CLIError(f'{path} is not a valid TinyDB file')
++
++    return state
++
++
++def table_of(state: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
++    """
++    Get the documents of ``name``, treating an unknown table as empty.
++
++    :param state: the database state
++    :param name: the table name
++    """
++
++    documents = state.get(name) or {}
++    if not isinstance(documents, dict):
++        raise CLIError(f'table {name!r} does not contain documents')
++
++    return documents
++
++
++def as_document(doc_id: str, document: Any) -> Optional[dict]:
++    """
++    Build the output for one stored document.
++
++    The ID is only emitted as a number when it really is one; keys that aren't
++    valid integers are skipped rather than crashing the whole dump.
++
++    :param doc_id: the document ID as stored in the file (always a string)
++    :param document: the document's fields
++    """
++
++    if not isinstance(document, dict):
++        return None
++
++    try:
++        numeric_id = int(doc_id)
++    except ValueError:
++        return None
++
++    # bool is an int subclass but isn't a document ID
++    if isinstance(numeric_id, bool):
++        return None
++
++    result = dict(document)
++    result['_id'] = numeric_id
++
++    return result
++
++
++def documents_of(state: dict[str, dict[str, Any]], name: str) -> list[dict]:
++    """
++    Get all of ``name``'s documents as output dicts, ordered by document ID.
++
++    :param state: the database state
++    :param name: the table name
++    """
++
++    documents = []
++    for doc_id, document in table_of(state, name).items():
++        output = as_document(doc_id, document)
++        if output is not None:
++            documents.append(output)
++
++    return sorted(documents, key=lambda document: document['_id'])
++
++
++def matches(document: dict, criteria: list[tuple[str, Any]]) -> bool:
++    """
++    Check whether ``document`` satisfies every ``(path, value)`` pair.
++
++    :param document: the document to test
++    :param criteria: the parsed ``FIELD=VALUE`` arguments
++    """
++
++    for path, value in criteria:
++        found, actual = resolve(document, path)
++        if not found or actual != value:
++            return False
++
++    return True
++
++
++def print_documents(documents: list[dict]) -> None:
++    """
++    Print documents as a JSON array.
++    """
++
++    json.dump(documents, sys.stdout, indent=2)
++    print()
++
++
++def command_tables(state: dict[str, dict[str, Any]], args: list[str]) -> None:
++    """
++    Print the table names, one per line, sorted.
++    """
++
++    if len(args) != 0:
++        raise CLIError('tables takes no arguments')
++
++    for name in sorted(state):
++        print(name)
++
++
++def command_count(state: dict[str, dict[str, Any]], args: list[str]) -> None:
++    """
++    Print the number of documents in a table.
++    """
++
++    if len(args) != 1:
++        raise CLIError('count takes exactly one argument: TABLE')
++
++    print(len(documents_of(state, args[0])))
++
++
++def command_dump(state: dict[str, dict[str, Any]], args: list[str]) -> None:
++    """
++    Print a table's documents as a JSON array.
++    """
++
++    if len(args) != 1:
++        raise CLIError('dump takes exactly one argument: TABLE')
++
++    print_documents(documents_of(state, args[0]))
++
++
++def command_find(state: dict[str, dict[str, Any]], args: list[str]) -> None:
++    """
++    Print the documents of a table where every given field matches.
++    """
++
++    if len(args) < 1:
++        raise CLIError('find takes a TABLE argument and at least one FIELD=VALUE')
++
++    name, pairs = args[0], args[1:]
++    criteria = parse_criteria(pairs)
++
++    print_documents([
++        document
++        for document in documents_of(state, name)
++        if matches(document, criteria)
++    ])
++
++
++COMMANDS = {
++    'tables': command_tables,
++    'count': command_count,
++    'dump': command_dump,
++    'find': command_find,
++}
++
++
++def main(argv: Optional[list[str]] = None) -> int:
++    """
++    Run the CLI.
++
++    :param argv: the arguments to parse, defaults to ``sys.argv[1:]``
++
++    :return: the exit status
++    """
++
++    args = sys.argv[1:] if argv is None else list(argv)
++
++    try:
++        if len(args) < 2 or args[0] in ('-h', '--help'):
++            raise CLIError(USAGE.strip())
++
++        path, command, rest = args[0], args[1], args[2:]
++
++        handler = COMMANDS.get(command)
++        if handler is None:
++            raise CLIError(f'unknown command: {command}\n\n{USAGE.strip()}')
++
++        handler(read_state(path), rest)
++    except CLIError as error:
++        print(str(error), file=sys.stderr)
++        return EXIT_ERROR
++
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+\ No newline at end of file

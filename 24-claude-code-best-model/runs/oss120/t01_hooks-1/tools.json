@@ -1,0 +1,51 @@
+{
+ "steps": 60,
+ "calls": {
+  "Read": 30,
+  "Bash": 16,
+  "Edit": 14
+ },
+ "tool_errors": 9,
+ "errors_by_tool": {
+  "Read": 2,
+  "Edit": 7
+ },
+ "errors": [
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t01_hooks-1-24eiwhqm/repo."
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 8 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         self._update_table(updater)</tool_use_error>"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 8 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         self._update_table(updater)</tool_use_error>"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:         # See below for details on ``Table._update``\n       "
+  },
+  {
+   "tool": "Read",
+   "error": "EISDIR: illegal operation on a directory, read '/tmp/ailab23-oss120-t01_hooks-1-24eiwhqm/repo'"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 3 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             # Perform the update operation (see _update_tabl"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             # Perform the update operation (see _update_tabl"
+  },
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>Found 3 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString:             # Perform the update operation (see _update_tabl"
+  }
+ ]
+}

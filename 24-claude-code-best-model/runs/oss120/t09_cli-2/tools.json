@@ -1,0 +1,41 @@
+{
+ "steps": 40,
+ "calls": {
+  "Read": 8,
+  "Bash": 25,
+  "Write": 4,
+  "CronList": 1,
+  "Edit": 2
+ },
+ "tool_errors": 6,
+ "errors_by_tool": {
+  "Read": 3,
+  "Bash": 3
+ },
+ "errors": [
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t09_cli-2-8fb2buri/repo."
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t09_cli-2-8fb2buri/repo."
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-oss120-t09_cli-2-8fb2buri/repo."
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\n/home/mani/ai-lab-demo/23/.venv/bin/python: No module named tinydb.__main__; 'tinydb' is a package and cannot be directly executed"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 148, in _get_module_details\n  File \"<frozen runpy>\", line 142, in _get_module_details\nImportError: No module named tinydb.__main__\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 128\nAuthor identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  git config --global user.email \"you@example.com\"\n  git config --global user.name \"Your Name\"\n\nto set your account's default identity.\nOmit --global to set the identity only in this repository.\n\nfatal: unable to auto-detec"
+  }
+ ]
+}

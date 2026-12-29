@@ -1,0 +1,151 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..230820f 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -96,6 +96,7 @@ class TinyDB(TableBase):
+ 
+         self._opened = True
+         self._tables: dict[str, Table] = {}
++        self._hooks: dict[str, list] = {'insert': [], 'update': [], 'remove': []}
+ 
+     def __repr__(self):
+ 
+@@ -272,3 +273,32 @@ class TinyDB(TableBase):
+         Return an iterator for the default table's documents.
+         """
+         return iter(self.table(self.default_table_name))
++
++    def on(self, event: str, callback) -> None:
++        """
++        Register a callback for an event.
++
++        :param event: The event name ('insert', 'update', or 'remove').
++        :param callback: The callback to register. It will be called with
++                         ``(table_name, doc_ids)`` as arguments.
++        :raises ValueError: If an invalid event name is provided.
++        """
++        if event not in self._hooks:
++            raise ValueError(f"Invalid event name: {event}")
++
++        if callback not in self._hooks[event]:
++            self._hooks[event].append(callback)
++
++    def off(self, event: str, callback) -> None:
++        """
++        Unregister a callback for an event.
++
++        :param event: The event name ('insert', 'update', or 'remove').
++        :param callback: The callback to unregister.
++        :raises ValueError: If an invalid event name is provided.
++        """
++        if event not in self._hooks:
++            raise ValueError(f"Invalid event name: {event}")
++
++        if callback in self._hooks[event]:
++            self._hooks[event].remove(callback)
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..e356587 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -97,7 +97,8 @@ class Table:
+         storage: Storage,
+         name: str,
+         cache_size: int = default_query_cache_capacity,
+-        persist_empty: bool = False
++        persist_empty: bool = False,
++        hooks: Optional[dict[str, list]] = None
+     ):
+         """
+         Create a table instance.
+@@ -109,6 +110,7 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++        self._hooks = hooks
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -173,7 +175,8 @@ class Table:
+             table[doc_id] = dict(document)
+ 
+         # See below for details on ``Table._update``
+-        self._update_table(updater)
++        self._update_table(updater, event='insert', doc_ids=[doc_id],
++                          callbacks=self._hooks.get('insert') if self._hooks else None)
+ 
+         return doc_id
+ 
+@@ -229,7 +232,8 @@ class Table:
+                 table[doc_id] = dict(document)
+ 
+         # See below for details on ``Table._update``
+-        self._update_table(updater)
++        self._update_table(updater, event='insert', doc_ids=doc_ids,
++                          callbacks=self._hooks.get('insert') if self._hooks else None)
+ 
+         return doc_ids
+ 
+@@ -491,6 +495,9 @@ class Table:
+                 # Update documents by setting all fields from the provided data
+                 table[doc_id].update(fields)
+ 
++        # Get hooks for insert event (if available)
++        callbacks = self._hooks.get('update') if self._hooks else None
++
+         if doc_ids is not None:
+             # Perform the update operation for documents specified by a list
+             # of document IDs. Document IDs that don't exist in the table are
+@@ -514,7 +521,8 @@ class Table:
+                     perform_update(table, doc_id)
+ 
+             # Perform the update operation (see _update_table for details)
+-            self._update_table(updater)
++            self._update_table(updater, event='update', doc_ids=updated_ids,
++                              callbacks=callbacks)
+ 
+             return updated_ids
+ 
+@@ -543,7 +551,8 @@ class Table:
+                         perform_update(table, doc_id)
+ 
+             # Perform the update operation (see _update_table for details)
+-            self._update_table(updater)
++            self._update_table(updater, event='update', doc_ids=updated_ids,
++                              callbacks=callbacks)
+ 
+             return updated_ids
+ 
+@@ -562,7 +571,8 @@ class Table:
+                     perform_update(table, doc_id)
+ 
+             # Perform the update operation (see _update_table for details)
+-            self._update_table(updater)
++            self._update_table(updater, event='update', doc_ids=updated_ids,
++                              callbacks=callbacks)
+ 
+             return updated_ids
+ 
+@@ -841,7 +851,13 @@ class Table:
+ 
+         return table
+ 
+-    def _update_table(self, updater: Callable[[dict[int, Mapping]], None]):
++    def _update_table(
++        self,
++        updater: Callable[[dict[int, Mapping]], None],
++        event: Optional[str] = None,
++        doc_ids: Optional[list[int]] = None,
++        callbacks: Optional[list] = None
++    ):
+         """
+         Perform a table update operation.
+ 
+@@ -902,3 +918,8 @@ class Table:
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++        # Call hooks/callbacks after successful write
++        if event and doc_ids and callbacks:
++            for callback in callbacks:
++                callback(self.name, doc_ids)

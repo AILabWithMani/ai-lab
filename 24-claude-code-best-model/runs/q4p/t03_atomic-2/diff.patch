@@ -1,0 +1,130 @@
+diff --git a/tests/test_tinydb.py b/tests/test_tinydb.py
+index d5fea18..02063d5 100644
+--- a/tests/test_tinydb.py
++++ b/tests/test_tinydb.py
+@@ -4,6 +4,7 @@ from collections.abc import Mapping
+ import pytest
+ 
+ from tinydb import TinyDB, where, Query
++from tinydb.operations import increment
+ from tinydb.middlewares import Middleware, CachingMiddleware
+ from tinydb.storages import MemoryStorage, JSONStorage
+ from tinydb.table import Document
+@@ -373,6 +374,78 @@ def test_update_custom_transform_callable(db: TinyDB):
+     assert db.get(doc_id=doc_id) == {'name': 'John'}
+ 
+ 
++def test_failed_update_leaves_data_unchanged(db: TinyDB):
++    # An update that raises mid-way must leave the table exactly as it was,
++    # even though the updater mutates documents in place. Reproduces the
++    # ``KeyError`` from a bulk ``increment()`` over documents missing the
++    # field: previously some documents were already incremented when the
++    # exception fired, so re-running the update counted them twice.
++    db.drop_tables()
++
++    User = Query()
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 5},
++        {'name': 'bob', 'active': True},  # missing 'visits' -> KeyError
++        {'name': 'carol', 'active': False, 'visits': 2},
++    ])
++
++    before = db.all()
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), User.active == True)  # noqa: E712
++
++    assert db.all() == before
++
++
++def test_failed_update_leaves_storage_unchanged(tmp_path):
++    # Same scenario, but asserting the storage itself (not just the view
++    # through ``db.all()``) is untouched after a failed update.
++    db = TinyDB(tmp_path / 'test.db', storage=JSONStorage)
++
++    User = Query()
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 5},
++        {'name': 'bob', 'active': True},
++    ])
++
++    before = db.all()
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), User.active == True)  # noqa: E712
++
++    assert db.all() == before
++
++
++def test_failed_update_atomic_with_caching_middleware(tmp_path):
++    # The bug report's exact scenario: ``CachingMiddleware`` hands out its
++    # cached data object, so a failed in-place update used to corrupt the
++    # cache itself -- partially incremented documents were then flushed and
++    # re-counted when the update was retried.
++    db = TinyDB(tmp_path / 'test.db', storage=CachingMiddleware(JSONStorage))
++
++    User = Query()
++    db.insert_multiple([
++        {'name': 'alice', 'active': True, 'visits': 5},
++        {'name': 'bob', 'active': True},  # missing 'visits' -> KeyError
++        {'name': 'carol', 'active': False, 'visits': 2},
++    ])
++
++    before = db.all()
++
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), User.active == True)  # noqa: E712
++
++    # The cached state must be untouched by the failed update
++    assert db.all() == before
++
++    # Retry after fixing the data (as the app did): no double counting
++    db.update({'visits': 0}, User.name == 'bob')
++    db.update(increment('visits'), User.active == True)  # noqa: E712
++
++    counts = {doc['name']: doc.get('visits') for doc in db.all()}
++    assert counts == {'alice': 6, 'bob': 1, 'carol': 2}
++
++
+ def test_move_document_between_tables(db: TinyDB):
+     source = db.table('source')
+     target = db.table('target')
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..e9a5817 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     Any,
+@@ -853,6 +854,11 @@ class Table:
+ 
+         As a further optimization, we don't convert the documents into the
+         document class, as the table data will *not* be returned to the user.
++
++        The update runs on a deep copy of the table data and is only written
++        back if it completes without raising. This keeps failed updates
++        atomic: storages that hand out references to their own state (like
++        ``CachingMiddleware``) must not observe partially applied changes.
+         """
+ 
+         # Inserting a document computes the next document ID *before*
+@@ -883,7 +889,13 @@ class Table:
+                 for doc_id, doc in raw_table.items()
+             }
+ 
+-            # Perform the table update operation
++            # Perform the table update operation on a deep copy of the data.
++            # The updater mutates documents in place and storages may return
++            # references to their own state (e.g. ``CachingMiddleware``), so
++            # working on a copy guarantees that an exception inside the
++            # updater leaves the storage untouched.
++            table = copy.deepcopy(table)
++
+             updater(table)
+ 
+             # Convert the document IDs back to strings.

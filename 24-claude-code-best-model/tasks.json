@@ -1,0 +1,52 @@
+[
+ {
+  "id": "t01_hooks",
+  "name": "change hooks (multi-file feature)",
+  "prompt": "Add change hooks to TinyDB. `db.on(event, callback)` registers a callback for 'insert', 'update' or 'remove' (any other event name raises ValueError), and `db.off(event, callback)` unregisters it.\n\nAfter a write has been stored, call each callback for that event, in the order they were registered, as `callback(table_name, doc_ids)` with the list of IDs the operation actually affected. Call it once per operation, so insert_multiple fires once with all the new IDs. upsert fires 'update' or 'insert' depending on what it did, truncate fires 'remove' with the IDs it removed, and an operation that changed nothing or raised fires nothing.\n\nHooks apply to every table of that database, including tables opened before on() was called. They belong to one TinyDB instance, not to all of them."
+ },
+ {
+  "id": "t02_gzip",
+  "name": "gzip storage (multi-file feature)",
+  "prompt": "Our database files are getting big. Add gzip-compressed storage:\n\n- `TinyDB(path)` where the path (str or pathlib.Path) ends in `.gz` should store the database as gzip-compressed JSON, i.e. a file that `gzip.open` + `json.load` can read. Reopening it loads the data back. Other paths keep using plain JSON, and an explicit `storage=` argument always wins.\n- The class is `GzipJSONStorage`, importable from both `tinydb` and `tinydb.storages`. It takes the same arguments as JSONStorage: extra keyword arguments such as `indent` go to `json.dumps`, and `access_mode='r'` opens the file read-only, where writing raises an error like JSONStorage does and leaves the file alone.\n- It has to work under `CachingMiddleware(GzipJSONStorage)` too."
+ },
+ {
+  "id": "t03_atomic",
+  "name": "failed update corrupts data (bug seen only when run)",
+  "prompt": "Something's off with failed updates. Our app runs TinyDB with CachingMiddleware. A bulk `db.update(increment('visits'), User.active == True)` crashed with `KeyError: 'visits'` because one active user had no visits field yet. We added the missing field and ran the update again, and now some users' visit counts are 1 too high. On a plain JSON file without the middleware this doesn't seem to happen.\n\nFind out what's going on and fix it, so that an update that raises leaves the data exactly as it was, with every storage."
+ },
+ {
+  "id": "t04_rename",
+  "name": "rename the storage API (refactor across 7 files)",
+  "prompt": "Rename the storage interface: `Storage.read()` becomes `load()` and `Storage.write(data)` becomes `save(data)`. Update the base class, every storage and middleware, the table and database code, and the tests. Don't leave the old names behind (no aliases or wrappers). The test suite has to pass afterwards."
+ },
+ {
+  "id": "t05_trace",
+  "name": "failing test, misleading trace",
+  "prompt": "CI is red. tests/test_tinydb.py::test_restore_backup_then_keep_inserting fails with:\n\n```\ntests/test_tinydb.py:208: in test_restore_backup_then_keep_inserting\n    db.insert({'n': 10 + i})\ntinydb/table.py:176: in insert\n    self._update_table(updater)\ntinydb/table.py:884: in _update_table\n    updater(table)\n>           raise ValueError(f'Document with ID {str(doc_id)} '\n                             f'already exists')\nE           ValueError: Document with ID 3 already exists\n\ntinydb/table.py:167: ValueError\n```\n\nFix the code so the test passes. Don't change the test."
+ },
+ {
+  "id": "t06_perf",
+  "name": "quadratic inserts (performance, timed)",
+  "prompt": "Our importer calls `db.insert()` once per record (storage is CachingMiddleware, so the disk isn't the problem) and it gets slower and slower: 8,000 records take about 4 seconds and 30,000 take about a minute. Make a single insert cost about the same no matter how big the table already is. Keep the behaviour the same: same document IDs, duplicate IDs still raise ValueError, searches still see newly inserted documents, and the test suite still passes."
+ },
+ {
+  "id": "t07_transaction",
+  "name": "transactions (hard)",
+  "prompt": "Add transactions: `with db.transaction():` groups writes.\n\n- Inside the block, every read (search, get, all, len, count, contains, tables) sees the block's own writes, but nothing reaches the storage until the block ends. Then all changes, across all tables, are written with a single storage write.\n- If the block raises, nothing is written, the exception propagates, and afterwards the database behaves exactly as if the block had never run: same data, same tables (also after drop_table or truncate inside the block), same search results, and later inserts get the same document IDs they would have got.\n- A transaction() inside another one just joins the outer one.\n- We use one TinyDB object from a threaded web server, so a transaction belongs to the thread that opened it. Other threads don't see its uncommitted writes and can keep reading while it is open; their writes wait until it has committed or rolled back."
+ },
+ {
+  "id": "t08_multiproc",
+  "name": "several processes, one file (hard)",
+  "prompt": "We run several worker processes that all use the same database file through `TinyDB('jobs.json')` (the default JSON storage). Under load we lose documents, counters updated with `increment()` come out too low, and sometimes an insert fails with \"Document with ID ... already exists\". Last week a worker was killed by the OOM killer in the middle of a save, and the next start failed with `json.decoder.JSONDecodeError: Extra data`.\n\nMake it safe for several processes (Linux) to use one JSON file at the same time: no write may be lost, every update must be based on the latest file contents, document IDs must stay unique across processes, and a search must never return stale results because another process changed the file. If a process is killed at any moment, the file must hold either the complete old data or the complete new data. A failed operation must not block other processes. Standard library only; single-process behaviour and the test suite stay the same."
+ },
+ {
+  "id": "t09_cli",
+  "name": "read-only command line tool",
+  "prompt": "Add a command-line tool so we can look at a database file without writing Python, run as `python -m tinydb FILE COMMAND ...`:\n\n- `tables` prints the table names, one per line, sorted.\n- `count TABLE` prints the number of documents.\n- `dump TABLE` prints the table's documents as a JSON array. Each element is the document's fields plus `\"_id\"` with its document ID as a number.\n- `find TABLE FIELD=VALUE [FIELD=VALUE ...]` works like dump, but only for documents where every given field equals the value. VALUE is parsed as JSON when it is valid JSON (`age=30` is a number, `active=true` a bool, `tags=[\"a\"]` a list), otherwise it's a plain string (`name=Tom`). FIELD may be a dotted path into nested objects (`address.city=Paris`).\n\nDocuments come out in ID order, and a table that doesn't exist counts as empty. The tool only reads: it must never create or modify the file. A missing file, an unknown command or wrong arguments print a message to stderr and exit with status 2."
+ },
+ {
+  "id": "t10_index",
+  "name": "secondary indexes (hard)",
+  "prompt": "Lookups on our big tables are slow: every `search(User.email == x)` scans every document, and each request looks up a different value, so the query cache doesn't help.\n\nAdd indexes: `table.create_index(field)` and `table.drop_index(field)`, where field is a name or a list/tuple of names for a nested path (`('address', 'city')`); `db.create_index(...)` works on the default table. While an index exists, search, get, count and contains with a query that is an equality on that field, alone or combined with other conditions using `&`, must not scan the table. On a 200,000-document table, 2,000 lookups of different values should take well under a second, and an app that does one insert and then a couple of lookups per request must stay fast too (1,000 such rounds on a 100,000-document table in under 2 seconds).\n\nResults must always be exactly what a full scan returns, in the same order, after any kind of write (insert, insert_multiple, update with fields or a function, update_multiple, upsert, remove, truncate) and after reopening a JSON file. Any other query keeps working as before."
+ }
+]

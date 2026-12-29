@@ -1,0 +1,25 @@
+..F.....                                                                 [100%]
+=================================== FAILURES ===================================
+____________________________ test_update_and_upsert ____________________________
+
+    def test_update_and_upsert():
+        db, log = make()
+        db.insert_multiple([{'a': 1}, {'a': 2}, {'a': 1}])
+        log.clear()
+        db.update({'b': 1}, Q.a == 1)
+        db.update({'b': 2}, Q.a == 99)            # nothing matches: no event
+        db.update({'c': 1}, doc_ids=[2, 42])      # 42 does not exist
+        db.upsert({'a': 2, 'd': 1}, Q.a == 2)     # updates
+        db.upsert({'a': 5}, Q.a == 5)             # inserts
+>       assert log == [('update', '_default', [1, 3]),
+                       ('update', '_default', [2]),
+                       ('update', '_default', [2]),
+                       ('insert', '_default', [4])]
+E       AssertionError: assert [('update', '...efault', [4])] == [('update', '...efault', [4])]
+E         
+E         Left contains one more item: ('insert', '_default', [4])
+E         Use -v to get more diff
+
+hidden_t01_hooks.py:45: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t01_hooks.py::test_update_and_upsert - AssertionError: assert [...

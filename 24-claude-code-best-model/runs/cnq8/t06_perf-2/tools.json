@@ -1,0 +1,37 @@
+{
+ "steps": 33,
+ "calls": {
+  "TaskStop": 4,
+  "Agent": 2,
+  "Bash": 16,
+  "Read": 11
+ },
+ "tool_errors": 5,
+ "errors_by_tool": {
+  "TaskStop": 2,
+  "Bash": 2,
+  "Read": 1
+ },
+ "errors": [
+  {
+   "tool": "TaskStop",
+   "error": "<tool_use_error>No task found with ID: main</tool_use_error>"
+  },
+  {
+   "tool": "TaskStop",
+   "error": "<tool_use_error>No task found with ID: default</tool_use_error>"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 2\nls: cannot access '/tmp/ailab23-cnq8-t06-perf-2-rdat4kw1/repo/': No such file or directory"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 2\nls: cannot access '/tmp/ailab23-cnq8-t06-perf-2-rdat4kw1/': No such file or directory"
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-cnq8-t06_perf-2-rdat4kw1/repo."
+  }
+ ]
+}
