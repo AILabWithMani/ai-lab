@@ -1,0 +1,15 @@
+{
+ "steps": 28,
+ "calls": {
+  "Agent": 1,
+  "Bash": 6,
+  "ListAgents": 1,
+  "Read": 17,
+  "SendMessage": 1,
+  "TaskStop": 1,
+  "Write": 1
+ },
+ "tool_errors": 0,
+ "errors_by_tool": {},
+ "errors": []
+}

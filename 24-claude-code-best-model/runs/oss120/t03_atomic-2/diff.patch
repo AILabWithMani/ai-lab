@@ -1,0 +1,59 @@
+diff --git a/tests/test_caching_bug.py b/tests/test_caching_bug.py
+new file mode 100644
+index 0000000..beef5f2
+--- /dev/null
++++ b/tests/test_caching_bug.py
+@@ -0,0 +1,38 @@
++import pytest
++from tinydb import TinyDB
++from tinydb.operations import increment
++from tinydb.queries import where
++
++# The storage fixture provides a CachingMiddleware wrapped MemoryStorage.
++# It returns a fresh instance for each test.
++
++def test_failed_update_does_not_corrupt_cache(storage):
++    # Initialize the database with a caching storage
++    db = TinyDB(storage=storage)
++
++    # Insert two documents, one missing the 'visits' field
++    doc_with_visits = {'active': True, 'visits': 0}
++    doc_without_visits = {'active': True}
++    db.insert_multiple([doc_with_visits, doc_without_visits])
++
++    # Attempt a bulk update that increments 'visits' on active documents.
++    # This should raise a KeyError because the second document lacks the field.
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)
++
++    # After the exception, the underlying storage should still reflect the original state.
++    raw = storage.read()
++    default_table = raw.get('_default', {})
++    # The first document (id 0) should still have visits == 0
++    assert default_table.get('1', {}).get('visits') == 0
++    # The second document (id 1) should not have a 'visits' field
++    assert 'visits' not in default_table.get('2', {})
++
++    # A subsequent successful update should result in a correct increment.
++    db.update(increment('visits'), where('active') == True)
++    raw_after = storage.read()
++    default_table_after = raw_after.get('_default', {})
++    # Now the first document should have visits == 1 (incremented once)
++    assert default_table_after.get('1', {}).get('visits') == 1
++    # The second document should now have visits == 1 as
++    assert default_table_after.get('2', {}).get('visits') == 1
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..66e5aa5 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -878,8 +878,9 @@ class Table:
+             # This is required as the rest of TinyDB expects the document IDs
+             # to be an instance of ``self.document_id_class`` but the storage
+             # might convert dict keys to strings.
++            import copy
+             table = {
+-                self.document_id_class(doc_id): doc
++                self.document_id_class(doc_id): copy.deepcopy(doc)
+                 for doc_id, doc in raw_table.items()
+             }
+ 

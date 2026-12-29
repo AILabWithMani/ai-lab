@@ -1,0 +1,269 @@
+diff --git a/test_hooks.py b/test_hooks.py
+new file mode 100644
+index 0000000..e5a6d7a
+--- /dev/null
++++ b/test_hooks.py
+@@ -0,0 +1,37 @@
++from tinydb import TinyDB, where
++
++def insert_hook(table_name, doc_ids):
++    print(f"Hook insert: {table_name} {doc_ids}")
++
++def update_hook(table_name, doc_ids):
++    print(f"Hook update: {table_name} {doc_ids}")
++
++def remove_hook(table_name, doc_ids):
++    print(f"Hook remove: {table_name} {doc_ids}")
++
++def main():
++    from tinydb.storages import MemoryStorage
++    db = TinyDB(storage=MemoryStorage)
++    db.on('insert', insert_hook)
++    db.on('update', update_hook)
++    db.on('remove', remove_hook)
++    t = db.table('test')
++    # Insert single
++    doc_id = t.insert({'a': 1})
++    # Insert multiple
++    ids = t.insert_multiple([{'a': 2}, {'a': 3}])
++    # Update single
++    t.update({'a': 10}, where('a') == 1)
++    # Update multiple
++    t.update_multiple([({'a': 20}, where('a') == 2), ({'a': 30}, where('a') == 3)])
++    # Upsert that updates existing
++    t.upsert({'a': 100}, where('a') == 10)
++    # Upsert that inserts new
++    t.upsert({'a': 200}, where('a') == 999)
++    # Remove by condition
++    t.remove(where('a') == 20)
++    # Truncate
++    t.truncate()
++
++if __name__ == '__main__':
++    main()
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..f2b908f 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -2,7 +2,7 @@
+ This module contains the main component of TinyDB: the database.
+ """
+ 
+-from collections.abc import Iterator
++from collections.abc import Iterator, Callable
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -15,6 +15,66 @@ TableBase: type[Table] = with_typehint(Table)
+ 
+ 
+ class TinyDB(TableBase):
++    # Hook management
++    def __init__(self, *args, **kwargs) -> None:
++        """
++        Create a new instance of TinyDB.
++        """
++
++        # Initialize hook storage before any table creation
++        self._hooks: dict[str, list[Callable[[str, list[int]], None]]] = {
++            'insert': [],
++            'update': [],
++            'remove': [],
++        }
++
++        storage = kwargs.pop('storage', self.default_storage_class)
++
++        # Prepare the storage
++        self._storage: Storage = storage(*args, **kwargs)
++
++        self._opened = True
++        self._tables: dict[str, Table] = {}
++
++    def on(self, event: str, callback: Callable[[str, list[int]], None]) -> None:
++        """Register a callback for a specific event.
++
++        Args:
++            event: One of 'insert', 'update', or 'remove'.
++            callback: Callable receiving ``(table_name, doc_ids)``.
++        Raises:
++            ValueError: If the event name is invalid.
++        """
++        if event not in self._hooks:
++            raise ValueError(f"Unsupported event '{event}'. Use 'insert', 'update', or 'remove'.")
++        self._hooks[event].append(callback)
++
++    def off(self, event: str, callback: Callable[[str, list[int]], None]) -> None:
++        """Unregister a previously registered callback.
++
++        Args:
++            event: The event name the callback was registered for.
++            callback: The callback to remove.
++        Raises:
++            ValueError: If the event name is invalid or the callback is not registered.
++        """
++        if event not in self._hooks:
++            raise ValueError(f"Unsupported event '{event}'.")
++        try:
++            self._hooks[event].remove(callback)
++        except ValueError as e:
++            raise ValueError('Callback not registered for this event') from e
++
++    def _trigger(self, event: str, table_name: str, doc_ids: list[int]) -> None:
++        """Invoke all callbacks for an event.
++
++        Callbacks are invoked in the order they were registered.
++        """
++        if not doc_ids:
++            return
++        for cb in self._hooks.get(event, []):
++            cb(table_name, doc_ids)
++
+     """
+     The main class of TinyDB.
+ 
+@@ -84,18 +144,7 @@ class TinyDB(TableBase):
+     #: .. versionadded:: 4.0
+     default_storage_class = JSONStorage
+ 
+-    def __init__(self, *args, **kwargs) -> None:
+-        """
+-        Create a new instance of TinyDB.
+-        """
+-
+-        storage = kwargs.pop('storage', self.default_storage_class)
+-
+-        # Prepare the storage
+-        self._storage: Storage = storage(*args, **kwargs)
+-
+-        self._opened = True
+-        self._tables: dict[str, Table] = {}
++    # Original __init__ method overridden above; removed to avoid duplication
+ 
+     def __repr__(self):
+ 
+@@ -129,6 +178,8 @@ class TinyDB(TableBase):
+ 
+         table = self.table_class(self.storage, name, **kwargs)
+         self._tables[name] = table
++        # Attach reference to this TinyDB instance for hook callbacks
++        setattr(table, "_db", self)
+ 
+         return table
+ 
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..e346261 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -174,6 +174,9 @@ class Table:
+ 
+         # See below for details on ``Table._update``
+         self._update_table(updater)
++        # Trigger insert callbacks if any are registered on the parent TinyDB instance
++        if hasattr(self, "_db"):
++            self._db._trigger('insert', self.name, [doc_id])
+ 
+         return doc_id
+ 
+@@ -230,6 +233,9 @@ class Table:
+ 
+         # See below for details on ``Table._update``
+         self._update_table(updater)
++        # Trigger insert callbacks if any are registered on the parent TinyDB instance
++        if hasattr(self, "_db"):
++            self._db._trigger('insert', self.name, doc_ids)
+ 
+         return doc_ids
+ 
+@@ -516,6 +522,9 @@ class Table:
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
+ 
++            if hasattr(self, "_db"):
++                self._db._trigger('update', self.name, updated_ids)
++
+             return updated_ids
+ 
+         elif cond is not None:
+@@ -545,6 +554,9 @@ class Table:
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
+ 
++            if hasattr(self, "_db"):
++                self._db._trigger('update', self.name, updated_ids)
++
+             return updated_ids
+ 
+         else:
+@@ -564,6 +576,9 @@ class Table:
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
+ 
++            if hasattr(self, "_db"):
++                self._db._trigger('update', self.name, updated_ids)
++
+             return updated_ids
+ 
+     def update_multiple(
+@@ -615,6 +630,9 @@ class Table:
+ 
+         # Perform the update operation (see _update_table for details)
+         self._update_table(updater)
++        # Trigger update callbacks if any are registered on the parent TinyDB instance
++        if hasattr(self, "_db"):
++            self._db._trigger('update', self.name, updated_ids)
+ 
+         return updated_ids
+ 
+@@ -658,7 +676,11 @@ class Table:
+ 
+         # There are no documents that match the specified query -> insert the
+         # data as a new document
+-        return [self.insert(document)]
++        doc_id = self.insert(document)
++        # Trigger insert callbacks if any are registered on the parent TinyDB instance
++        if hasattr(self, "_db"):
++            self._db._trigger('insert', self.name, [doc_id])
++        return [doc_id]
+ 
+     def remove(
+         self,
+@@ -701,6 +723,9 @@ class Table:
+             # Perform the remove operation
+             self._update_table(updater)
+ 
++            if hasattr(self, "_db"):
++                self._db._trigger('remove', self.name, removed_ids)
++
+             return removed_ids
+ 
+         if cond is not None:
+@@ -731,6 +756,9 @@ class Table:
+             # Perform the remove operation
+             self._update_table(updater)
+ 
++            if hasattr(self, "_db"):
++                self._db._trigger('remove', self.name, removed_ids)
++
+             return removed_ids
+ 
+         raise RuntimeError('Use truncate() to remove all documents')
+@@ -740,12 +768,19 @@ class Table:
+         Truncate the table by removing all documents.
+         """
+ 
++        # Capture IDs of documents to be removed
++        removed_ids = [self.document_id_class(k) for k in self._read_table().keys()]
++
+         # Update the table by resetting all data
+         self._update_table(lambda table: table.clear())
+ 
+         # Reset document ID counter
+         self._next_id = None
+ 
++        # Trigger remove callbacks
++        if hasattr(self, "_db"):
++            self._db._trigger('remove', self.name, removed_ids)
++
+     def count(self, cond: QueryLike) -> int:
+         """
+         Count the documents matching a query.

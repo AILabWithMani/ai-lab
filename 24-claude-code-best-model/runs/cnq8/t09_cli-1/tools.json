@@ -1,0 +1,19 @@
+{
+ "steps": 29,
+ "calls": {
+  "TaskStop": 1,
+  "Bash": 24,
+  "Read": 3,
+  "Write": 1
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "TaskStop": 1
+ },
+ "errors": [
+  {
+   "tool": "TaskStop",
+   "error": "<tool_use_error>No task found with ID: all</tool_use_error>"
+  }
+ ]
+}

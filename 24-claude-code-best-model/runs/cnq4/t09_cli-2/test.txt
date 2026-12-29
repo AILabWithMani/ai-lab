@@ -1,0 +1,98 @@
+..FFF.F                                                                  [100%]
+=================================== FAILURES ===================================
+__________________________________ test_dump ___________________________________
+
+dbfile = '/tmp/pytest-of-mani/pytest-1214/test_dump0/people.json'
+
+    def test_dump(dbfile):
+>       assert json.loads(ok(dbfile, 'dump', '_default')) == with_ids(0, 1, 2)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+hidden_t09_cli.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0xfc98920bfe60>
+s = '{"name": "Tom", "age": 30, "active": true, "address": {"city": "Paris"}, "tags": ["a", "b"]}\n{"name": "Sarah", "age"...address": {"city": "Rome"}}\n{"name": "Max", "age": 41, "active": true, "address": {"city": "Paris"}, "tags": ["b"]}\n'
+_w = <built-in method match of re.Pattern object at 0xfc98920f0040>
+
+    def decode(self, s, _w=WHITESPACE.match):
+        """Return the Python representation of ``s`` (a ``str`` instance
+        containing a JSON document).
+    
+        """
+        obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+        end = _w(s, end).end()
+        if end != len(s):
+>           raise JSONDecodeError("Extra data", s, end)
+E           json.decoder.JSONDecodeError: Extra data: line 2 column 1 (char 93)
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py:341: JSONDecodeError
+_____________________ test_find_values_are_json_or_strings _____________________
+
+dbfile = '/tmp/pytest-of-mani/pytest-1214/test_find_values_are_json_or_s0/people.json'
+
+    def test_find_values_are_json_or_strings(dbfile):
+>       assert json.loads(ok(dbfile, 'find', '_default', 'age=30')) == with_ids(0)
+E       AssertionError: assert {'name': 'Tom...'Paris'}, ...} == [{'name': 'To...Paris'}, ...}]
+E         
+E         Use -v to get more diff
+
+hidden_t09_cli.py:59: AssertionError
+_________________________ test_find_dotted_and_several _________________________
+
+dbfile = '/tmp/pytest-of-mani/pytest-1214/test_find_dotted_and_several0/people.json'
+
+    def test_find_dotted_and_several(dbfile):
+>       assert json.loads(ok(dbfile, 'find', '_default', 'address.city=Paris')) == with_ids(0, 2)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+hidden_t09_cli.py:68: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0xfc98920bfe60>
+s = '{"name": "Tom", "age": 30, "active": true, "address": {"city": "Paris"}, "tags": ["a", "b"]}\n{"name": "Max", "age": 41, "active": true, "address": {"city": "Paris"}, "tags": ["b"]}\n'
+_w = <built-in method match of re.Pattern object at 0xfc98920f0040>
+
+    def decode(self, s, _w=WHITESPACE.match):
+        """Return the Python representation of ``s`` (a ``str`` instance
+        containing a JSON document).
+    
+        """
+        obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+        end = _w(s, end).end()
+        if end != len(s):
+>           raise JSONDecodeError("Extra data", s, end)
+E           json.decoder.JSONDecodeError: Extra data: line 2 column 1 (char 93)
+
+/home/mani/.local/share/uv/python/cpython-3.12.16-linux-aarch64-gnu/lib/python3.12/json/decoder.py:341: JSONDecodeError
+_________________________________ test_errors __________________________________
+
+dbfile = '/tmp/pytest-of-mani/pytest-1214/test_errors0/people.json'
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1214/test_errors0')
+
+    def test_errors(dbfile, tmp_path):
+        missing = str(tmp_path / 'missing.json')
+        p = cli(missing, 'tables')
+        assert p.returncode == 2 and p.stderr.strip()
+        assert not os.path.exists(missing)
+        for args in (('frobnicate',), ('count',), ('find', '_default'), ('find', '_default', 'noequals')):
+            p = cli(dbfile, *args)
+>           assert p.returncode == 2, args
+E           AssertionError: ('find', '_default')
+E           assert 0 == 2
+E            +  where 0 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'tinydb', '/tmp/pytest-of-mani/pytest-1214/...city": "Rome"}}\n{"name": "Max", "age": 41, "active": true, "address": {"city": "Paris"}, "tags": ["b"]}\n', stderr='').returncode
+
+hidden_t09_cli.py:86: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t09_cli.py::test_dump - json.decoder.JSONDecodeError: Extra dat...
+FAILED hidden_t09_cli.py::test_find_values_are_json_or_strings - AssertionErr...
+FAILED hidden_t09_cli.py::test_find_dotted_and_several - json.decoder.JSONDec...
+FAILED hidden_t09_cli.py::test_errors - AssertionError: ('find', '_default')

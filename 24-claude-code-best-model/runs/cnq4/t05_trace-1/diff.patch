@@ -1,0 +1,16 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..f5f6ea8 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -207,6 +207,11 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
++
++                    # Update _next_id to be greater than any explicit ID
++                    if self._next_id is None or doc_id >= self._next_id:
++                        self._next_id = doc_id + 1
++
+                     continue
+ 
+                 # Generate new document ID for this document.

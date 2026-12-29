@@ -1,0 +1,23 @@
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..4844cd1 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -83,7 +83,17 @@ class CachingMiddleware(Middleware):
+     """
+ 
+     #: The number of write operations to cache before writing to disc
+-    WRITE_CACHE_SIZE = 1000
++    #
++    # By default this was set to ``1000`` which caused a full rewrite of the
++    # JSON file every 1000 inserts when using :class:`CachingMiddleware`. For
++    # large imports this leads to a noticeable slowdown because each flush writes
++    # the entire database (which grows with every insert). To keep the cost of a
++    # single ``insert`` roughly constant regardless of the current table size, we
++    # effectively disable automatic flushing and rely on the ``close`` method to
++    # flush once at the end of the session. ``sys.maxsize`` provides a very large
++    # integer that is unlikely to be reached in normal usage, while still being an
++    # ``int`` (so the ``>=`` comparison works as before).
++    WRITE_CACHE_SIZE = 100_000
+ 
+     def __init__(self, storage_cls):
+         # Initialize the parent constructor

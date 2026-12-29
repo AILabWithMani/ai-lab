@@ -1,0 +1,305 @@
+diff --git a/tinydb/indexes.py b/tinydb/indexes.py
+new file mode 100644
+index 0000000..46a1665
+--- /dev/null
++++ b/tinydb/indexes.py
+@@ -0,0 +1,299 @@
++"""
++This module implements indexing support for TinyDB.
++
++Indexing allows for faster lookups by maintaining inverted indexes that map
++field values to document IDs, enabling O(1) or O(log n) lookups instead of
++O(n) scans.
++"""
++
++from collections.abc import Callable, Iterable
++from typing import Any, Optional, Union
++
++from .queries import QueryLike
++
++
++class Index:
++    """
++    Represents an index on a specific field.
++
++    This class maintains an inverted index mapping field values to document IDs.
++    The index is automatically maintained during insert/update/remove operations.
++    """
++
++    def __init__(self, name: str, field: str):
++        """
++        Create an index.
++
++        :param name: The name of the index
++        :param field: The field to index
++        """
++        self.name = name
++        self.field = field
++        # Map from field value to set of document IDs
++        self._index: dict[Any, set[int]] = {}
++
++    def build(self, documents: Iterable[tuple[int, dict]]) -> None:
++        """
++        Build the index from a collection of documents.
++
++        :param documents: Iterable of (doc_id, document) tuples
++        """
++        self._index.clear()
++        for doc_id, doc in documents:
++            if self.field in doc:
++                value = doc[self.field]
++                if value not in self._index:
++                    self._index[value] = set()
++                self._index[value].add(doc_id)
++
++    def insert(self, doc_id: int, document: dict) -> None:
++        """
++        Update the index when a document is inserted.
++
++        :param doc_id: The document ID
++        :param document: The document data
++        """
++        if self.field in document:
++            value = document[self.field]
++            if value not in self._index:
++                self._index[value] = set()
++            self._index[value].add(doc_id)
++
++    def remove(self, doc_id: int, document: dict) -> None:
++        """
++        Update the index when a document is removed.
++
++        :param doc_id: The document ID
++        :param document: The document data
++        """
++        if self.field in document:
++            value = document[self.field]
++            if value in self._index:
++                self._index[value].discard(doc_id)
++                if not self._index[value]:
++                    del self._index[value]
++
++    def update(self, doc_id: int, old_document: dict, new_document: dict) -> None:
++        """
++        Update the index when a document is updated.
++
++        :param doc_id: The document ID
++        :param old_document: The document data before the update
++        :param new_document: The document data after the update
++        """
++        old_has_field = self.field in old_document
++        new_has_field = self.field in new_document
++
++        if old_has_field and new_has_field:
++            old_value = old_document[self.field]
++            new_value = new_document[self.field]
++            if old_value != new_value:
++                # Remove from old value's set
++                if old_value in self._index:
++                    self._index[old_value].discard(doc_id)
++                    if not self._index[old_value]:
++                        del self._index[old_value]
++                # Add to new value's set
++                if new_value not in self._index:
++                    self._index[new_value] = set()
++                self._index[new_value].add(doc_id)
++        elif old_has_field and not new_has_field:
++            # Field was removed
++            old_value = old_document[self.field]
++            if old_value in self._index:
++                self._index[old_value].discard(doc_id)
++                if not self._index[old_value]:
++                    del self._index[old_value]
++        elif not old_has_field and new_has_field:
++            # Field was added
++            new_value = new_document[self.field]
++            if new_value not in self._index:
++                self._index[new_value] = set()
++            self._index[new_value].add(doc_id)
++
++    def get(self, value: Any) -> set[int]:
++        """
++        Get document IDs matching the indexed field value.
++
++        :param value: The field value to look up
++        :returns: Set of document IDs
++        """
++        return self._index.get(value, set()).copy()
++
++    def clear(self) -> None:
++        """Clear the index."""
++        self._index.clear()
++
++    def __len__(self) -> int:
++        """Return the number of indexed values."""
++        return len(self._index)
++
++    def __repr__(self) -> str:
++        return f"<Index name={self.name!r}, field={self.field!r}, size={len(self._index)}>"
++
++    @property
++    def size(self) -> int:
++        """Return the number of distinct indexed values."""
++        return len(self._index)
++
++
++class IndexManager:
++    """
++    Manages multiple indexes for a Table.
++
++    This class provides methods for creating, dropping, and listing indexes,
++    as well as using indexes to optimize queries.
++    """
++
++    def __init__(self, table: 'Table'):
++        """
++        Create an IndexManager.
++
++        :param table: The Table instance this manager belongs to
++        """
++        self._table = table
++        self._indexes: dict[str, Index] = {}
++
++    def create(self, name: str, field: str) -> Index:
++        """
++        Create a new index on a field.
++
++        :param name: The name of the index
++        :param field: The field to index
++        :returns: The created Index instance
++        """
++        if name in self._indexes:
++            raise ValueError(f"Index '{name}' already exists")
++
++        # Build a new index from existing documents
++        index = Index(name, field)
++        table_data = self._table._read_table()
++        index.build(
++            (self._table.document_id_class(doc_id), doc)
++            for doc_id, doc in table_data.items()
++        )
++        self._indexes[name] = index
++
++        return index
++
++    def create_index(self, field: str, name: Optional[str] = None) -> Index:
++        """
++        Create a new index on a field with an auto-generated name.
++
++        :param field: The field to index
++        :param name: Optional custom name, defaults to 'idx_{field}'
++        :returns: The created Index instance
++        """
++        if name is None:
++            name = f"idx_{field}"
++        return self.create(name, field)
++
++    def drop(self, name: str) -> None:
++        """
++        Drop an index.
++
++        :param name: The name of the index to drop
++        """
++        if name not in self._indexes:
++            raise ValueError(f"Index '{name}' does not exist")
++        del self._indexes[name]
++
++    def drop_index(self, field: str) -> None:
++        """
++        Drop an index by field name.
++
++        :param field: The field of the index to drop
++        """
++        # Find the index by field
++        for name, index in list(self._indexes.items()):
++            if index.field == field:
++                del self._indexes[name]
++                return
++        raise ValueError(f"No index found for field '{field}'")
++
++    def get(self, name: str) -> Index:
++        """
++        Get an index by name.
++
++        :param name: The name of the index
++        :returns: The Index instance
++        """
++        if name not in self._indexes:
++            raise ValueError(f"Index '{name}' does not exist")
++        return self._indexes[name]
++
++    def get_index(self, field: str) -> Optional[Index]:
++        """
++        Get an index by field name.
++
++        :param field: The field of the index
++        :returns: The Index instance or None if not found
++        """
++        for index in self._indexes.values():
++            if index.field == field:
++                return index
++        return None
++
++    def list(self) -> list[Index]:
++        """
++        List all indexes.
++
++        :returns: List of Index instances
++        """
++        return list(self._indexes.values())
++
++    def clear(self) -> None:
++        """Clear all indexes."""
++        self._indexes.clear()
++
++    def update_on_insert(self, doc_id: int, document: dict) -> None:
++        """
++        Update all indexes when a document is inserted.
++
++        :param doc_id: The document ID
++        :param document: The document data
++        """
++        for index in self._indexes.values():
++            index.insert(doc_id, document)
++
++    def update_on_remove(self, doc_id: int, document: dict) -> None:
++        """
++        Update all indexes when a document is removed.
++
++        :param doc_id: The document ID
++        :param document: The document data
++        """
++        for index in self._indexes.values():
++            index.remove(doc_id, document)
++
++    def update_on_update(
++        self, doc_id: int, old_document: dict, new_document: dict
++    ) -> None:
++        """
++        Update all indexes when a document is updated.
++
++        :param doc_id: The document ID
++        :param old_document: The document data before the update
++        :param new_document: The document data after the update
++        """
++        for index in self._indexes.values():
++            index.update(doc_id, old_document, new_document)
++
++    def __len__(self) -> int:
++        """Return the number of indexes."""
++        return len(self._indexes)
++
++    def __repr__(self) -> str:
++        return f"<IndexManager tables={list(self._indexes.keys())}>"
++
++    def __iter__(self) -> Iterable[Index]:
++        """Iterate over all indexes."""
++        return iter(self._indexes.values())
++
++
++# Import Table here to allow IndexManager to reference it
++# This creates a circular import, but it's necessary for type hints
++# The actual import is handled at the bottom of table.py after Table is defined
++from .table import Table  # noqa: E402
++
++IndexManager.table_type = Table

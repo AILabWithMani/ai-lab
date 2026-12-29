@@ -1,0 +1,171 @@
+diff --git a/test.db b/test.db
+new file mode 100644
+index 0000000..4c06645
+--- /dev/null
++++ b/test.db
+@@ -0,0 +1 @@
++{"_default": {"1": {"name": "Alice", "age": 30, "address": {"city": "Paris", "country": "France"}}, "2": {"name": "Bob", "age": 25, "address": {"city": "London", "country": "UK"}}, "3": {"name": "Charlie", "age": 35, "address": {"city": "Paris", "country": "France"}}, "4": {"name": "Diana", "age": 28, "address": {"city": "Berlin", "country": "Germany"}}}}
+\ No newline at end of file
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..7417203
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,157 @@
++"""
++Command-line interface for TinyDB.
++
++Usage: python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables              List all table names
++    count TABLE         Count documents in a table
++    dump TABLE          Dump all documents from a table
++    find TABLE FIELD=VALUE [...]  Find documents matching conditions
++"""
++
++import json
++import os
++import sys
++
++from . import TinyDB, Query, where
++
++
++def parse_value(value_str):
++    """
++    Parse a value string as JSON if valid, otherwise return as plain string.
++    """
++    try:
++        return json.loads(value_str)
++    except (json.JSONDecodeError, ValueError):
++        return value_str
++
++
++def build_query_from_path(query, field_path, value):
++    """
++    Build a query condition by traversing a dotted path.
++
++    For nested paths like 'address.city', we need to chain __getitem__ calls.
++    """
++    parts = field_path.split('.')
++    # Start with the first part
++    q = Query()[parts[0]]
++    # Chain remaining parts
++    for part in parts[1:]:
++        q = q[part]
++    return q == value
++
++
++def build_query(conditions):
++    """
++    Build a query from FIELD=VALUE conditions.
++
++    Supports dotted paths for nested objects (e.g., address.city=Paris).
++    """
++    if not conditions:
++        return Query().noop()
++
++    query = Query().noop()
++    for condition in conditions:
++        if '=' not in condition:
++            raise ValueError(f"Invalid condition: {condition}")
++        field_path, value_str = condition.split('=', 1)
++        value = parse_value(value_str)
++
++        # Build the query condition
++        q = build_query_from_path(query, field_path, value)
++        query = query & q
++
++    return query
++
++
++def cmd_tables(db_path):
++    """List all table names."""
++    if not os.path.exists(db_path):
++        print(f"File not found: {db_path}", file=sys.stderr)
++        sys.exit(2)
++    db = TinyDB(db_path)
++    tables = db.tables()
++    for table in sorted(tables):
++        print(table)
++
++
++def cmd_count(db_path, table_name):
++    """Count documents in a table."""
++    if not os.path.exists(db_path):
++        print(f"File not found: {db_path}", file=sys.stderr)
++        sys.exit(2)
++    db = TinyDB(db_path)
++    table = db.table(table_name)
++    count = table.count(Query().noop())
++    print(count)
++
++
++def cmd_dump(db_path, table_name):
++    """Dump all documents from a table in ID order."""
++    if not os.path.exists(db_path):
++        print(f"File not found: {db_path}", file=sys.stderr)
++        sys.exit(2)
++    db = TinyDB(db_path)
++    table = db.table(table_name)
++    for doc in table:
++        print(json.dumps(doc))
++
++
++def cmd_find(db_path, table_name, conditions):
++    """Find documents matching conditions."""
++    if not os.path.exists(db_path):
++        print(f"File not found: {db_path}", file=sys.stderr)
++        sys.exit(2)
++    db = TinyDB(db_path)
++    table = db.table(table_name)
++    query = build_query(conditions)
++    results = table.search(query)
++    for doc in results:
++        print(json.dumps(doc))
++
++
++def main():
++    if len(sys.argv) < 3:
++        print("Usage: python -m tinydb FILE COMMAND ...", file=sys.stderr)
++        print("Commands: tables, count TABLE, dump TABLE, find TABLE FIELD=VALUE [...]", file=sys.stderr)
++        sys.exit(2)
++
++    db_path = sys.argv[1]
++    command = sys.argv[2]
++
++    if command == 'tables':
++        if len(sys.argv) != 3:
++            print("Usage: python -m tinydb FILE tables", file=sys.stderr)
++            sys.exit(2)
++        cmd_tables(db_path)
++
++    elif command == 'count':
++        if len(sys.argv) != 4:
++            print("Usage: python -m tinydb FILE count TABLE", file=sys.stderr)
++            sys.exit(2)
++        table_name = sys.argv[3]
++        cmd_count(db_path, table_name)
++
++    elif command == 'dump':
++        if len(sys.argv) != 4:
++            print("Usage: python -m tinydb FILE dump TABLE", file=sys.stderr)
++            sys.exit(2)
++        table_name = sys.argv[3]
++        cmd_dump(db_path, table_name)
++
++    elif command == 'find':
++        if len(sys.argv) < 4:
++            print("Usage: python -m tinydb FILE find TABLE FIELD=VALUE [...]", file=sys.stderr)
++            sys.exit(2)
++        table_name = sys.argv[3]
++        conditions = sys.argv[4:]
++        cmd_find(db_path, table_name, conditions)
++
++    else:
++        print(f"Unknown command: {command}", file=sys.stderr)
++        sys.exit(2)
++
++
++if __name__ == '__main__':
++    main()

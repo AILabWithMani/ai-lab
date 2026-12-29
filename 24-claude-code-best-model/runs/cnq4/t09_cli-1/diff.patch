@@ -1,0 +1,209 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..865e3cb
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,203 @@
++"""
++Command-line interface for TinyDB.
++
++Usage: python -m tinydb FILE COMMAND ...
++
++Commands:
++    tables              Print table names, one per line, sorted.
++    count TABLE         Print the number of documents in TABLE.
++    dump TABLE          Print the table's documents as a JSON array.
++                        Each element includes the document's fields plus
++                        "_id" with its document ID as a number.
++    find TABLE FIELD=VALUE [FIELD=VALUE ...]
++                        Print documents matching all given field=value
++                        conditions. VALUE is parsed as JSON if valid,
++                        otherwise treated as a plain string. FIELD may
++                        be a dotted path (e.g., address.city=Paris).
++"""
++
++import json
++import os
++import sys
++from typing import Any
++
++from .database import TinyDB
++from .storages import JSONStorage
++
++
++def parse_value(value: str) -> Any:
++    """
++    Parse a value string as JSON if valid, otherwise return it as a string.
++
++    >>> parse_value('30')
++    30
++    >>> parse_value('true')
++    True
++    >>> parse_value('["a", "b"]')
++    ['a', 'b']
++    >>> parse_value('Tom')
++    'Tom'
++    """
++    try:
++        return json.loads(value)
++    except (json.JSONDecodeError, ValueError):
++        return value
++
++
++def get_nested_field(doc: dict, path: str) -> Any:
++    """
++    Get a nested field value from a document using a dotted path.
++
++    >>> get_nested_field({'address': {'city': 'Paris'}}, 'address.city')
++    'Paris'
++    >>> get_nested_field({'a': {'b': {'c': 1}}}, 'a.b.c')
++    1
++    >>> get_nested_field({'a': 1}, 'a.b')
++    Traceback (most recent call last):
++        ...
++    KeyError: 'b'
++    """
++    parts = path.split('.')
++    value = doc
++    for part in parts:
++        value = value[part]
++    return value
++
++
++def cmd_tables(db: TinyDB) -> int:
++    """Print table names, one per line, sorted."""
++    tables = sorted(db.tables())
++    for table in tables:
++        print(table)
++    return 0
++
++
++def cmd_count(db: TinyDB, table_name: str) -> int:
++    """Print the number of documents in a table."""
++    table = db.table(table_name)
++    print(len(table))
++    return 0
++
++
++def cmd_dump(db: TinyDB, table_name: str) -> int:
++    """Print the table's documents as a JSON array."""
++    table = db.table(table_name)
++    documents = list(table)
++
++    # Convert to list with _id included
++    result = []
++    for doc in documents:
++        doc_dict = dict(doc)
++        doc_dict['_id'] = doc.doc_id
++        result.append(doc_dict)
++
++    print(json.dumps(result))
++    return 0
++
++
++def cmd_find(db: TinyDB, table_name: str, conditions: list[str]) -> int:
++    """
++    Print documents matching all given field=value conditions.
++
++    Each condition is parsed as FIELD=VALUE where VALUE is JSON-parsed if valid.
++    """
++    table = db.table(table_name)
++    documents = list(table)
++
++    # Parse conditions into field path and parsed value
++    parsed_conditions = []
++    for cond in conditions:
++        if '=' not in cond:
++            print(f"Error: Invalid condition '{cond}'. Expected FIELD=VALUE.", file=sys.stderr)
++            return 2
++        field_path, value_str = cond.split('=', 1)
++        parsed_value = parse_value(value_str)
++        parsed_conditions.append((field_path, parsed_value))
++
++    # Filter documents
++    result = []
++    for doc in documents:
++        doc_dict = dict(doc)
++        doc_dict['_id'] = doc.doc_id
++
++        # Check all conditions
++        match = True
++        for field_path, expected_value in parsed_conditions:
++            try:
++                actual_value = get_nested_field(doc, field_path)
++                if actual_value != expected_value:
++                    match = False
++                    break
++            except (KeyError, TypeError):
++                match = False
++                break
++
++        if match:
++            result.append(doc_dict)
++
++    print(json.dumps(result))
++    return 0
++
++
++def print_usage() -> None:
++    """Print usage information to stderr."""
++    print(__doc__.strip(), file=sys.stderr)
++
++
++def main() -> int:
++    """Main entry point for the CLI."""
++    if len(sys.argv) < 3:
++        print("Error: Missing required arguments.", file=sys.stderr)
++        print_usage()
++        return 2
++
++    db_path = sys.argv[1]
++    command = sys.argv[2]
++
++    # Check if file exists - missing file should error with exit code 2
++    if not os.path.isfile(db_path):
++        print(f"Error: File '{db_path}' not found.", file=sys.stderr)
++        return 2
++
++    # Open database in read-only mode (using JSONStorage which is safe)
++    # We use default read mode - TinyDB doesn't have explicit read-only mode
++    # but we only call read operations
++    db = TinyDB(db_path, storage=JSONStorage)
++
++    try:
++        if command == 'tables':
++            return cmd_tables(db)
++
++        elif command == 'count':
++            if len(sys.argv) != 4:
++                print("Error: 'count' requires exactly one table name argument.", file=sys.stderr)
++                return 2
++            table_name = sys.argv[3]
++            return cmd_count(db, table_name)
++
++        elif command == 'dump':
++            if len(sys.argv) != 4:
++                print("Error: 'dump' requires exactly one table name argument.", file=sys.stderr)
++                return 2
++            table_name = sys.argv[3]
++            return cmd_dump(db, table_name)
++
++        elif command == 'find':
++            if len(sys.argv) < 4:
++                print("Error: 'find' requires a table name and at least one FIELD=VALUE condition.", file=sys.stderr)
++                return 2
++            table_name = sys.argv[3]
++            conditions = sys.argv[4:]
++            return cmd_find(db, table_name, conditions)
++
++        else:
++            print(f"Error: Unknown command '{command}'.", file=sys.stderr)
++            print_usage()
++            return 2
++
++    finally:
++        db.close()
++
++
++if __name__ == '__main__':
++    sys.exit(main())

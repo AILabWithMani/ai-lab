@@ -1,0 +1,49 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 905cc7e..2f925f5 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -195,10 +195,19 @@ class Table:
+ 
+                 if isinstance(document, self.document_class):
+                     # Check if document does not override an existing document
+-                    if document.doc_id in table:
++                    try:
++                        if document.doc_id in table:
++                            raise ValueError(
++                                f'Document with ID {str(document.doc_id)} '
++                                f'already exists'
++                            )
++                    except TypeError:
++                        # The document ID is of a type the table can't work
++                        # with (e.g. ``float('NaN')``), so it can never match
++                        # an existing one. Inserting it would leave the table
++                        # with an unusable ID, so reject it up front instead.
+                         raise ValueError(
+-                            f'Document with ID {str(document.doc_id)} '
+-                            f'already exists'
++                            f'Document ID {str(document.doc_id)} is invalid'
+                         )
+ 
+                     # Store the doc_id, so we can return all document IDs
+@@ -207,6 +216,13 @@ class Table:
+                     doc_id = document.doc_id
+                     doc_ids.append(doc_id)
+                     table[doc_id] = dict(document)
++
++                    # Restoring a document with an explicit ID (e.g. from a
++                    # backup) must not let later inserts hand out that ID
++                    # again, so make sure the cached counter stays ahead of
++                    # every ID used in this batch. ``_update_table`` resets
++                    # the counter if anything below raises (issue #657).
++                    self._next_id = max(self._next_id or 0, doc_id) + 1
+                     continue
+ 
+                 # Generate new document ID for this document.
+@@ -220,7 +236,6 @@ class Table:
+                         ) + 1
+                     else:
+                         next_id = 1
+-                self._next_id = next_id
+                 doc_id = self._get_next_id()
+                 doc_ids.append(doc_id)
+                 table[doc_id] = dict(document)

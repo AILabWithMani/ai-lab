@@ -1,0 +1,163 @@
+diff --git a/tinydb/__main__.py b/tinydb/__main__.py
+new file mode 100644
+index 0000000..528f4a2
+--- /dev/null
++++ b/tinydb/__main__.py
+@@ -0,0 +1,157 @@
++'''tinydb command‑line interface
++
++Usage:
++    python -m tinydb FILE COMMAND [ARGS...]
++
++Commands:
++    tables                     Print one table name per line, sorted.
++    count TABLE                Print the number of documents in TABLE.
++    dump TABLE                 Print all documents in TABLE as a JSON array.  Each
++                               document includes the special field "_id" holding its
++                               document ID.
++    find TABLE FIELD=VALUE...  Print documents matching all FIELD=VALUE filters.
++                               FIELD may be a dotted path (e.g. "address.city").
++                               VALUE is parsed as JSON if possible, otherwise
++                               treated as a string.
++
++The tool only reads data – it never writes to the database file.  Errors are
++reported on stderr and the process exits with status 2.
++'''  # noqa: E501
++
++import argparse
++import json
++import sys
++from typing import Any, List
++
++from tinydb import JSONStorage, TinyDB
++
++
++def _load_db(path: str) -> TinyDB:
++    """Open ``path`` in read‑only mode.
++
++    ``JSONStorage`` with ``access_mode='r'`` ensures the file is never
++    modified.  If the file does not exist, a ``FileNotFoundError`` is raised and
++    handled by the caller.
++    """
++    try:
++        # ``storage=JSONStorage`` forwards the ``access_mode`` argument to the
++        # storage class.  ``r`` opens the file read‑only and avoids creating a
++        # new file when it is missing.
++        return TinyDB(path, storage=JSONStorage, access_mode='r')
++    except FileNotFoundError as exc:
++        raise SystemExit(2) from exc
++
++
++def _print_tables(db: TinyDB) -> None:
++    for name in sorted(db.tables()):
++        print(name)
++
++
++def _print_count(db: TinyDB, table_name: str) -> None:
++    table = db.table(table_name)
++    print(len(table))
++
++
++def _dump_table(db: TinyDB, table_name: str) -> None:
++    table = db.table(table_name)
++    docs = [{**dict(doc), "_id": doc.doc_id} for doc in table]
++    json.dump(docs, sys.stdout, ensure_ascii=False)
++    sys.stdout.write('\n')
++
++
++def _parse_value(val: str) -> Any:
++    """Parse *val* as JSON if possible, otherwise return the raw string.
++    """
++    try:
++        return json.loads(val)
++    except json.JSONDecodeError:
++        return val
++
++
++def _get_nested(doc: dict, path: List[str]):
++    """Retrieve a nested value from *doc* following *path*.
++
++    Returns ``None`` when any intermediate key is missing.
++    """
++    cur = doc
++    for key in path:
++        if not isinstance(cur, dict) or key not in cur:
++            return None
++        cur = cur[key]
++    return cur
++
++
++def _find_table(db: TinyDB, table_name: str, filters: List[str]) -> None:
++    table = db.table(table_name)
++    # Parse filter specifications ``field=value``
++    parsed = []
++    for f in filters:
++        if "=" not in f:
++            sys.stderr.write(f"Invalid filter '{f}': expected FIELD=VALUE\n")
++            sys.exit(2)
++        field, raw_val = f.split("=", 1)
++        path = field.split(".")
++        value = _parse_value(raw_val)
++        parsed.append((path, value))
++
++    matches = []
++    for doc in table:
++        doc_dict = dict(doc)
++        ok = True
++        for path, expected in parsed:
++            actual = _get_nested(doc_dict, path)
++            if actual != expected:
++                ok = False
++                break
++        if ok:
++            matches.append({**doc_dict, "_id": doc.doc_id})
++
++    json.dump(matches, sys.stdout, ensure_ascii=False)
++    sys.stdout.write('\n')
++
++
++def main(argv: List[str] | None = None) -> None:
++    parser = argparse.ArgumentParser(prog='python -m tinydb', add_help=False)
++    parser.add_argument('file', help='Path to the TinyDB JSON file')
++    subparsers = parser.add_subparsers(dest='command')
++
++    # tables
++    subparsers.add_parser('tables')
++
++    # count
++    p_count = subparsers.add_parser('count')
++    p_count.add_argument('table', help='Table name')
++
++    # dump
++    p_dump = subparsers.add_parser('dump')
++    p_dump.add_argument('table', help='Table name')
++
++    # find
++    p_find = subparsers.add_parser('find')
++    p_find.add_argument('table', help='Table name')
++    p_find.add_argument('filters', nargs='*', help='FIELD=VALUE filters')
++
++    args = parser.parse_args(argv)
++
++    if args.command is None:
++        parser.print_help(sys.stderr)
++        sys.exit(2)
++
++    db = _load_db(args.file)
++
++    if args.command == 'tables':
++        _print_tables(db)
++    elif args.command == 'count':
++        _print_count(db, args.table)
++    elif args.command == 'dump':
++        _dump_table(db, args.table)
++    elif args.command == 'find':
++        _find_table(db, args.table, args.filters)
++    else:
++        # Should never happen because argparse restricts choices
++        sys.stderr.write(f'Unknown command: {args.command}\n')
++        sys.exit(2)
++
++
++if __name__ == '__main__':
++    main()

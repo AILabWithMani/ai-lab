@@ -1,0 +1,13 @@
+{
+ "steps": 49,
+ "calls": {
+  "ListAgents": 1,
+  "Bash": 30,
+  "Read": 9,
+  "Write": 1,
+  "Edit": 8
+ },
+ "tool_errors": 0,
+ "errors_by_tool": {},
+ "errors": []
+}

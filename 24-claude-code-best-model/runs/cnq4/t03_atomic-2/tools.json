@@ -1,0 +1,35 @@
+{
+ "steps": 67,
+ "calls": {
+  "TaskStop": 2,
+  "Agent": 1,
+  "Bash": 40,
+  "Read": 22,
+  "SendMessage": 1,
+  "ListAgents": 1
+ },
+ "tool_errors": 4,
+ "errors_by_tool": {
+  "TaskStop": 1,
+  "Bash": 2,
+  "Read": 1
+ },
+ "errors": [
+  {
+   "tool": "TaskStop",
+   "error": "<tool_use_error>No task found with ID: main</tool_use_error>"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 2\nls: cannot access '/tmp/ailab23-cnq4-t03-atomic-2-97c9xkg9/repo/': No such file or directory"
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-cnq4-t03_atomic-2-97c9xkg9/repo."
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nhead: cannot open '/tmp/ailab23-cnq4-t03_atomic-2-97c9xkg9/repo/README.md' for reading: No such file or directory"
+  }
+ ]
+}

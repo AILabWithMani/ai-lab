@@ -1,0 +1,208 @@
+FFFFFFFF                                                                 [100%]
+=================================== FAILURES ===================================
+_____________________ test_insert_fires_once_per_operation _____________________
+
+    def test_insert_fires_once_per_operation():
+>       db, log = make()
+                  ^^^^^^
+
+hidden_t01_hooks.py:18: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t01_hooks.py:13: in make
+    db.on(ev, lambda name, ids, ev=ev: log.append((ev, name, sorted(ids))))
+    ^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+_________________________ test_table_opened_before_on __________________________
+
+    def test_table_opened_before_on():
+        db = TinyDB(storage=MemoryStorage)
+        t = db.table('early')
+        seen = []
+>       db.on('insert', lambda name, ids: seen.append((name, list(ids))))
+        ^^^^^
+
+hidden_t01_hooks.py:31: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+____________________________ test_update_and_upsert ____________________________
+
+    def test_update_and_upsert():
+>       db, log = make()
+                  ^^^^^^
+
+hidden_t01_hooks.py:37: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t01_hooks.py:13: in make
+    db.on(ev, lambda name, ids, ev=ev: log.append((ev, name, sorted(ids))))
+    ^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+___________________________ test_remove_and_truncate ___________________________
+
+    def test_remove_and_truncate():
+>       db, log = make()
+                  ^^^^^^
+
+hidden_t01_hooks.py:52: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t01_hooks.py:13: in make
+    db.on(ev, lambda name, ids, ev=ev: log.append((ev, name, sorted(ids))))
+    ^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+________________________ test_callback_sees_stored_data ________________________
+
+    def test_callback_sees_stored_data():
+        db = TinyDB(storage=MemoryStorage)
+        seen = []
+>       db.on('update', lambda name, ids: seen.append(
+        ^^^^^
+            [db.table(name).get(doc_id=i)['v'] for i in ids]))
+
+hidden_t01_hooks.py:68: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+_____________________ test_failed_operation_fires_nothing ______________________
+
+    def test_failed_operation_fires_nothing():
+>       db, log = make()
+                  ^^^^^^
+
+hidden_t01_hooks.py:76: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hidden_t01_hooks.py:13: in make
+    db.on(ev, lambda name, ids, ev=ev: log.append((ev, name, sorted(ids))))
+    ^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+_______________________ test_off_and_order_and_isolation _______________________
+
+    def test_off_and_order_and_isolation():
+        db = TinyDB(storage=MemoryStorage)
+        other = TinyDB(storage=MemoryStorage)
+        calls = []
+        f = lambda name, ids: calls.append('f')
+        g = lambda name, ids: calls.append('g')
+>       db.on('insert', f)
+        ^^^^^
+
+hidden_t01_hooks.py:90: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+______________________________ test_unknown_event ______________________________
+
+    def test_unknown_event():
+        db = TinyDB(storage=MemoryStorage)
+        with pytest.raises(ValueError):
+>           db.on('drop', lambda name, ids: None)
+            ^^^^^
+
+hidden_t01_hooks.py:102: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <TinyDB tables=[], tables_count=0, default_table_documents_count=0, all_tables_documents_count=[]>
+name = 'on'
+
+    def __getattr__(self, name):
+        """
+        Forward all unknown attribute calls to the default table instance.
+        """
+>       return getattr(self.table(self.default_table_name), name)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'on'
+
+tinydb/database.py:255: AttributeError
+=========================== short test summary info ============================
+FAILED hidden_t01_hooks.py::test_insert_fires_once_per_operation - AttributeE...
+FAILED hidden_t01_hooks.py::test_table_opened_before_on - AttributeError: 'Ta...
+FAILED hidden_t01_hooks.py::test_update_and_upsert - AttributeError: 'Table' ...
+FAILED hidden_t01_hooks.py::test_remove_and_truncate - AttributeError: 'Table...
+FAILED hidden_t01_hooks.py::test_callback_sees_stored_data - AttributeError: ...
+FAILED hidden_t01_hooks.py::test_failed_operation_fires_nothing - AttributeEr...
+FAILED hidden_t01_hooks.py::test_off_and_order_and_isolation - AttributeError...
+FAILED hidden_t01_hooks.py::test_unknown_event - AttributeError: 'Table' obje...

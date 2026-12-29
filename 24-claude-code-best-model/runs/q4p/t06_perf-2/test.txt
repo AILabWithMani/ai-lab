@@ -1,0 +1,51 @@
+FF....                                                                   [100%]
+=================================== FAILURES ===================================
+_______________ test_many_single_inserts_are_fast[MemoryStorage] _______________
+
+storage = <class 'tinydb.storages.MemoryStorage'>
+
+    @pytest.mark.parametrize('storage', [MemoryStorage, CachingMiddleware(MemoryStorage)])
+    def test_many_single_inserts_are_fast(storage):
+        db = TinyDB(storage=storage)
+>       timed_inserts(db)
+
+hidden_t06_perf.py:28: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=7262, all_tables_documents_count=['_default=7262']>
+
+    def timed_inserts(db):
+        t0 = time.perf_counter()
+        for i in range(N):
+            db.insert({'i': i, 'name': f'user{i}'})
+            if time.perf_counter() - t0 > LIMIT_S:
+>               pytest.fail(f'only {i + 1} of {N} inserts within {LIMIT_S} s')
+E               Failed: only 7262 of 30000 inserts within 3.0 s
+
+hidden_t06_perf.py:21: Failed
+_________________ test_many_single_inserts_are_fast[storage1] __________________
+
+storage = <tinydb.middlewares.CachingMiddleware object at 0xe4b79d1eef60>
+
+    @pytest.mark.parametrize('storage', [MemoryStorage, CachingMiddleware(MemoryStorage)])
+    def test_many_single_inserts_are_fast(storage):
+        db = TinyDB(storage=storage)
+>       timed_inserts(db)
+
+hidden_t06_perf.py:28: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <TinyDB tables=['_default'], tables_count=1, default_table_documents_count=7224, all_tables_documents_count=['_default=7224']>
+
+    def timed_inserts(db):
+        t0 = time.perf_counter()
+        for i in range(N):
+            db.insert({'i': i, 'name': f'user{i}'})
+            if time.perf_counter() - t0 > LIMIT_S:
+>               pytest.fail(f'only {i + 1} of {N} inserts within {LIMIT_S} s')
+E               Failed: only 7224 of 30000 inserts within 3.0 s
+
+hidden_t06_perf.py:21: Failed
+=========================== short test summary info ============================
+FAILED hidden_t06_perf.py::test_many_single_inserts_are_fast[MemoryStorage]
+FAILED hidden_t06_perf.py::test_many_single_inserts_are_fast[storage1] - Fail...

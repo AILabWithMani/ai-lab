@@ -1,0 +1,22 @@
+......F                                                                  [100%]
+=================================== FAILURES ===================================
+_________________________________ test_errors __________________________________
+
+dbfile = '/tmp/pytest-of-mani/pytest-1197/test_errors0/people.json'
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1197/test_errors0')
+
+    def test_errors(dbfile, tmp_path):
+        missing = str(tmp_path / 'missing.json')
+        p = cli(missing, 'tables')
+        assert p.returncode == 2 and p.stderr.strip()
+        assert not os.path.exists(missing)
+        for args in (('frobnicate',), ('count',), ('find', '_default'), ('find', '_default', 'noequals')):
+            p = cli(dbfile, *args)
+>           assert p.returncode == 2, args
+E           AssertionError: ('find', '_default')
+E           assert 0 == 2
+E            +  where 0 = CompletedProcess(args=['/home/mani/ai-lab-demo/23/.venv/bin/python', '-m', 'tinydb', '/tmp/pytest-of-mani/pytest-1197/...: 2}, {"name": "Max", "age": 41, "active": true, "address": {"city": "Paris"}, "tags": ["b"], "_id": 3}]\n', stderr='').returncode
+
+hidden_t09_cli.py:86: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t09_cli.py::test_errors - AssertionError: ('find', '_default')

@@ -1,0 +1,14 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..6821373 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -863,6 +863,9 @@ class Table:
+         # the ID from the table's actual contents again (see issue #657).
+         try:
+             tables = self._storage.read()
++            # Copy the tables dict to avoid mutating the storage cache directly
++            if tables is not None:
++                tables = dict(tables)
+ 
+             if tables is None:
+                 # The database is empty

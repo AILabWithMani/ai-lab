@@ -1,0 +1,100 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..5098724 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -3,6 +3,7 @@ This module contains the main component of TinyDB: the database.
+ """
+ 
+ from collections.abc import Iterator
++from typing import Callable
+ 
+ from . import JSONStorage
+ from .storages import Storage
+@@ -15,6 +16,14 @@ TableBase: type[Table] = with_typehint(Table)
+ 
+ 
+ class TinyDB(TableBase):
++    """
++    TinyDB instance representing a database, with support for change hooks.
++    """
++
++    # Hooks storage: maps event name to list of callbacks.
++    # Each callback receives (table_name: str, doc_ids: list[int]).
++    _hooks: dict[str, list[Callable[[str, list[int]], None]]]
++
+     """
+     The main class of TinyDB.
+ 
+@@ -96,6 +105,8 @@ class TinyDB(TableBase):
+ 
+         self._opened = True
+         self._tables: dict[str, Table] = {}
++        # Initialize hooks for insert, update, remove events
++        self._hooks = {'insert': [], 'update': [], 'remove': []}
+ 
+     def __repr__(self):
+ 
+@@ -128,6 +139,8 @@ class TinyDB(TableBase):
+             return self._tables[name]
+ 
+         table = self.table_class(self.storage, name, **kwargs)
++        # Attach reference to this TinyDB instance for hook dispatching
++        setattr(table, "_db", self)
+         self._tables[name] = table
+ 
+         return table
+@@ -160,6 +173,32 @@ class TinyDB(TableBase):
+ 
+         return set(self.storage.read() or {})
+ 
++    def on(self, event: str, callback: Callable[[str, list[int]], None]) -> None:
++        """Register a callback for a specific event ('insert', 'update', 'remove')."""
++        if event not in self._hooks:
++            raise ValueError(f"Unsupported event {event!r}")
++        if not callable(callback):
++            raise ValueError("callback must be callable")
++        self._hooks[event].append(callback)
++
++    def off(self, event: str, callback: Callable[[str, list[int]], None]) -> None:
++        """Unregister a previously registered callback."""
++        if event not in self._hooks:
++            raise ValueError(f"Unsupported event {event!r}")
++        try:
++            self._hooks[event].remove(callback)
++        except ValueError:
++            pass  # ignore if not present
++
++    def _trigger(self, event: str, table_name: str, doc_ids: list[int]) -> None:
++        """Invoke registered callbacks for an event, passing table name and doc IDs."""
++        for cb in list(self._hooks.get(event, [])):
++            try:
++                cb(table_name, doc_ids)
++            except Exception:
++                # Swallow exceptions from callbacks to avoid breaking DB ops
++                pass
++
+     def drop_tables(self) -> None:
+         """
+         Drop all tables from the database. **CANNOT BE REVERSED!**
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..26e1559 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -174,6 +174,8 @@ class Table:
+ 
+         # See below for details on ``Table._update``
+         self._update_table(updater)
++        if hasattr(self, "_db"):
++            self._db._trigger('insert', self.name, [doc_id])
+ 
+         return doc_id
+ 
+@@ -515,6 +517,8 @@ class Table:
+ 
+             # Perform the update operation (see _update_table for details)
+             self._update_table(updater)
++            if hasattr(self, "_db"):
++                self._db._trigger('update', self.name, updated_ids)
+ 
+             return updated_ids
+ 

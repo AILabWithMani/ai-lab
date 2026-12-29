@@ -1,0 +1,134 @@
+diff --git a/tinydb/database.py b/tinydb/database.py
+index 0cd2b7e..d900fd7 100644
+--- a/tinydb/database.py
++++ b/tinydb/database.py
+@@ -169,6 +169,10 @@ class TinyDB(TableBase):
+         # to the storage thereby returning to the initial state with no tables.
+         self.storage.write({})
+ 
++        # Invalidate the table cache for all table instances
++        for table in self._tables.values():
++            table._table_cache = None
++
+         # After that we need to remember to empty the ``_tables`` dict, so we'll
+         # create new table instances when a table is accessed again.
+         self._tables.clear()
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 83169b1..2a4c511 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -109,6 +109,7 @@ class Table:
+             = self.query_cache_class(capacity=cache_size)
+ 
+         self._next_id: Optional[int] = None
++        self._table_cache: Optional[dict[int, Mapping]] = None
+         # Only persist a brand-new empty table. Never clear existing documents
+         # when reopen/construct with persist_empty=True (see issue #636).
+         if persist_empty and not self._read_table():
+@@ -157,6 +158,8 @@ class Table:
+             # We also reset the stored next ID so the next insert won't
+             # re-use document IDs by accident when storing an old value
+             self._next_id = None
++            # Invalidate the table cache since we're inserting at an explicit ID
++            self._table_cache = None
+         else:
+             # In all other cases we use the next free ID
+             doc_id = self._get_next_id()
+@@ -210,6 +213,8 @@ class Table:
+                     # Same as insert(): don't reuse this ID for later
+                     # auto-assigned documents in this batch.
+                     self._next_id = None
++                    # Invalidate the table cache since we're inserting at an explicit ID
++                    self._table_cache = None
+                     continue
+ 
+                 # Generate new document ID for this document.
+@@ -746,6 +751,9 @@ class Table:
+         # Reset document ID counter
+         self._next_id = None
+ 
++        # Invalidate the table cache since the table has been cleared
++        self._table_cache = None
++
+     def count(self, cond: QueryLike) -> int:
+         """
+         Count the documents matching a query.
+@@ -796,7 +804,7 @@ class Table:
+         # Determine the next document ID by finding out the max ID value
+         # of the current table documents
+ 
+-        # Read the table documents
++        # Read the table documents using cached data if available
+         table = self._read_table()
+ 
+         # If the table is empty, set the initial ID
+@@ -807,7 +815,11 @@ class Table:
+             return next_id
+ 
+         # Determine the next ID based on the maximum ID that's currently in use
+-        max_id = max(self.document_id_class(i) for i in table.keys())
++        # Use cached table data directly if available to avoid re-converting keys
++        if self._table_cache is not None:
++            max_id = max(self.document_id_class(i) for i in self._table_cache.keys())
++        else:
++            max_id = max(self.document_id_class(i) for i in table.keys())
+         next_id = max_id + 1
+ 
+         # The next ID we will return AFTER this call needs to be larger than
+@@ -825,6 +837,13 @@ class Table:
+         only one document for example.
+         """
+ 
++        # Use cached table data if available
++        if self._table_cache is not None:
++            return {
++                str(doc_id): doc
++                for doc_id, doc in self._table_cache.items()
++            }
++
+         # Retrieve the tables from the storage
+         tables = self._storage.read()
+ 
+@@ -874,14 +893,20 @@ class Table:
+                 # The table does not exist yet, so it is empty
+                 raw_table = {}
+ 
+-            # Convert the document IDs to the document ID class.
+-            # This is required as the rest of TinyDB expects the document IDs
+-            # to be an instance of ``self.document_id_class`` but the storage
+-            # might convert dict keys to strings.
+-            table = {
+-                self.document_id_class(doc_id): doc
+-                for doc_id, doc in raw_table.items()
+-            }
++            # Use cached table data if available, otherwise convert
++            if self._table_cache is not None:
++                table = self._table_cache
++            else:
++                # Convert the document IDs to the document ID class.
++                # This is required as the rest of TinyDB expects the document IDs
++                # to be an instance of ``self.document_id_class`` but the storage
++                # might convert dict keys to strings.
++                table = {
++                    self.document_id_class(doc_id): doc
++                    for doc_id, doc in raw_table.items()
++                }
++                # Cache the converted table for future operations
++                self._table_cache = table
+ 
+             # Perform the table update operation
+             updater(table)
+@@ -898,7 +923,13 @@ class Table:
+             self._storage.write(tables)
+         except BaseException:
+             self._next_id = None
++            # Invalidate the table cache on error since the cache may be
++            # in an inconsistent state
++            self._table_cache = None
+             raise
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++        # Invalidate the table cache since the table contents have changed
++        self._table_cache = None

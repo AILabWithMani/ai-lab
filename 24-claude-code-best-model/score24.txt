@@ -1,0 +1,117 @@
+
+claude (claude-opus-5-5), 3 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             3/3        1.2     10      9      0.0                     0
+t02_gzip              3/3        0.9      8      7      0.3                     0
+t03_atomic            3/3        1.0      9      8      0.0                     0
+t04_rename            3/3        0.5      8      7      0.0                     0
+t05_trace             3/3        0.3      6      5      0.0                     0
+t06_perf              3/3        2.5     11     10      0.7                     0
+t07_transaction       3/3        4.5     16     15      0.0                     0
+t08_multiproc         3/3        6.0     20     19      0.3                     0
+t09_cli               3/3        1.1      9      8      0.0                     0
+t10_index             3/3        6.6     26     25      0.7                     0
+ALL                  30/30       2.5   (Claude Code's own cost estimate: $14.20)
+
+q2 (qwen4-35b-a3b), 3 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             3/3       18.2     78     70      6.7                     0
+t02_gzip              3/3       18.2     53     44      6.7                     0
+t03_atomic            0/3       11.9     53     48      1.7                     3
+t04_rename            3/3        5.6     55     52      0.3                     0
+t05_trace             2/3        2.8     27     25      0.0                     1
+t06_perf              1/3       30.4    101     87      1.7                     0
+t07_transaction       0/3       16.0     51     42      0.3                     1
+t08_multiproc         0/3       13.9     38     30      0.0                     0
+t09_cli               3/3        5.1     20     17      0.3                     0
+t10_index             0/3       16.4     34     25      0.0                     0
+ALL                  15/30      13.8   (Claude Code's own cost estimate: $73.33)
+
+q3 (qwen4-35b-a3b), 3 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             2/3       10.9     48     42      2.3                     0
+t02_gzip              3/3       22.4     51     43      7.3                     0
+t03_atomic            3/3       18.5     73     65      1.3                     0
+t04_rename            3/3        5.5     52     49      0.0                     0
+t05_trace             3/3        6.2     59     56      1.7                     0
+t06_perf              2/3       19.8     88     79      3.0                     0
+t07_transaction       0/3       22.2     49     39      0.7                     0
+t08_multiproc         0/3       19.6     33     25      0.3                     0
+t09_cli               3/3        5.8     27     24      0.7                     0
+t10_index             0/3       14.0     23     17      0.0                     0
+ALL                  19/30      14.5   (Claude Code's own cost estimate: $70.76)
+
+q4 (qwen4-35b-a3b), 3 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             3/3       17.4     66     59      2.3                     0
+t02_gzip              3/3       14.4     41     35      1.3                     0
+t03_atomic            1/3       15.5     61     55      1.3                     2
+t04_rename            3/3        8.1     63     59      0.0                     0
+t05_trace             3/3        2.7     21     20      1.0                     0
+t06_perf              2/3       30.5     88     76      1.7                     0
+t07_transaction       0/3       16.2     36     28      0.3                     1
+t08_multiproc         0/3        8.2     20     15      0.0                     0
+t09_cli               3/3        6.0     34     31      0.3                     0
+t10_index             0/3        7.5     15     11      0.0                     0
+ALL                  18/30      12.6   (Claude Code's own cost estimate: $61.59)
+
+q8 (qwen4-35b-a3b), 3 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             3/3       15.6     60     54      0.7                     0
+t02_gzip              2/3       23.4     56     49      6.0                     0
+t03_atomic            3/3       11.7     48     44      0.0                     0
+t04_rename            3/3        6.3     49     46      0.3                     0
+t05_trace             2/3        4.2     26     24      2.0                     1
+t06_perf              1/3       30.3     32     63      1.7                     1
+t07_transaction       0/3       20.9     43     35      0.0                     0
+t08_multiproc         0/3       17.2     29     22      0.0                     0
+t09_cli               0/3        9.1     29     25      0.0                     3
+t10_index             0/3       14.3     25     19      0.3                     0
+ALL                  14/30      15.3   (Claude Code's own cost estimate: $52.99)
+
+q4big (qwen4-35b-a3b), 3 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t07_transaction       0/3       58.6    196    555      7.3                     1
+t08_multiproc         0/3       45.7    165    277      4.7                     2
+t10_index             0/3       60.0      0    298     13.0                     0
+ALL                   0/9       54.8   (Claude Code's own cost estimate: $44.54)
+
+cnq4 (qwen3-coder-next), 2 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             0/2       17.2     13     48      4.0                     1
+t03_atomic            0/2       16.2     12     44      4.0                     2
+t05_trace             2/2        6.0     10      8      1.0                     0
+t06_perf              0/2       25.2     23     46      1.5                     1
+t09_cli               0/2       12.6     50     47      1.5                     2
+t10_index             0/2       12.3     26     30      1.0                     0
+ALL                   2/12      14.9   (Claude Code's own cost estimate: $17.21)
+
+cnq8 (qwen3-coder-next), 2 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             0/2       17.3      6     27      1.0                     1
+t03_atomic            0/2       18.7     31     33      5.0                     2
+t05_trace             2/2        8.5     16     14      4.0                     0
+t06_perf              0/2       13.1     30     39      3.5                     2
+t09_cli               1/2        9.2     31     29      1.0                     1
+t10_index             0/2       11.1     24     18      2.0                     0
+ALL                   3/12      13.0   (Claude Code's own cost estimate: $12.55)
+
+oss120 (gpt-oss-120b), 2 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             0/2       26.0     32     60      8.0                     1
+t03_atomic            1/2       19.6     10     38      6.5                     1
+t05_trace             2/2       14.6     22     19      4.5                     0
+t06_perf              0/2       22.0     28     26      4.5                     2
+t09_cli               1/2       12.4     30     28      4.5                     1
+t10_index             0/2       17.4     18     16      3.5                     2
+ALL                   4/12      18.7   (Claude Code's own cost estimate: $11.02)
+
+q4p (qwen4-35b-a3b), 2 trial(s)
+task                passed  min/task  turns  steps tool err  said done but failed
+t01_hooks             2/2       25.8     26     45      5.0                     0
+t03_atomic            1/2       25.4     50     84      1.0                     0
+t05_trace             2/2        7.7     44     42      4.5                     0
+t06_perf              0/2       27.1     14     28      0.0                     0
+t09_cli               1/2       14.9     40     36      2.0                     1
+t10_index             0/2       13.2     14     10      0.0                     0
+ALL                   6/12      19.0   (Claude Code's own cost estimate: $14.17)

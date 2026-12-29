@@ -1,0 +1,110 @@
+diff --git a/test_caching_bug.py b/test_caching_bug.py
+new file mode 100644
+index 0000000..35f2bbe
+--- /dev/null
++++ b/test_caching_bug.py
+@@ -0,0 +1,80 @@
++"""
++Test to reproduce the CachingMiddleware cache corruption bug.
++"""
++import pytest
++from tinydb import TinyDB, where
++from tinydb.middlewares import CachingMiddleware
++from tinydb.storages import MemoryStorage
++from tinydb.operations import increment
++
++
++def test_update_failure_does_not_corrupt_cache():
++    """
++    When an update fails partway through, the cache should not be left
++    in a corrupted state. The next update should start from the original data.
++    """
++    db = TinyDB(storage=CachingMiddleware(MemoryStorage))
++
++    # Insert users - user3 is missing the 'visits' field
++    db.insert({'name': 'user1', 'visits': 0, 'active': True})
++    db.insert({'name': 'user2', 'visits': 5, 'active': True})
++    db.insert({'name': 'user3', 'active': True})  # No 'visits' field!
++
++    # First update attempt - should fail with KeyError because user3 has no visits field
++    with pytest.raises(KeyError):
++        db.update(increment('visits'), where('active') == True)
++
++    # Storage should be unchanged (no write happened)
++    all_users = db.all()
++    assert len(all_users) == 3
++
++    # The issue is: even though storage is unchanged, the cache might be
++    # corrupted with partially updated data
++
++    # Now fix user3 and try again
++    # First, add the missing visits field to user3
++    db.update(lambda doc: doc.update({'visits': 0}),
++              where('name') == 'user3')
++
++    # This should increment from the ORIGINAL values:
++    # user1: 0 -> 1, user2: 5 -> 6, user3: 0 -> 1
++    db.update(increment('visits'), where('active') == True)
++
++    # Check the results
++    users = {u['name']: u for u in db.all()}
++    assert users['user1']['visits'] == 1, f"Expected 1, got {users['user1']['visits']}"
++    assert users['user2']['visits'] == 6, f"Expected 6, got {users['user2']['visits']}"
++    assert users['user3']['visits'] == 1, f"Expected 1, got {users['user3']['visits']}"
++
++
++def test_cache_returns_copy():
++    """
++    CachingMiddleware.read() should return a copy, not the original cache,
++    so that modifications to returned data don't affect the cache.
++    """
++    storage = CachingMiddleware(MemoryStorage)
++    storage()  # Initialize
++
++    original_data = {'table1': {1: {'name': 'alice'}}}
++    storage.write(original_data)
++
++    # Read should return the same data
++    read_data = storage.read()
++    assert read_data == original_data
++
++    # But read_data should be a copy - modifying it should not affect cache
++    read_data['table1'][1]['name'] = 'bob'
++
++    # Read again - should still return original data
++    read_data2 = storage.read()
++    # This assertion will FAIL with the bug - read_data2 will have 'bob'
++    assert read_data2['table1'][1]['name'] == 'alice', \
++        f"Cache was corrupted! Got name='{read_data2['table1'][1]['name']}'"
++
++
++if __name__ == '__main__':
++    test_cache_returns_copy()
++    print("test_cache_returns_copy passed!")
++
++    test_update_failure_does_not_corrupt_cache()
++    print("test_update_failure_does_not_corrupt_cache passed!")
+diff --git a/tinydb/middlewares.py b/tinydb/middlewares.py
+index ba6a6c2..2626be0 100644
+--- a/tinydb/middlewares.py
++++ b/tinydb/middlewares.py
+@@ -2,6 +2,7 @@
+ Contains the :class:`base class <tinydb.middlewares.Middleware>` for
+ middlewares and implementations.
+ """
++import copy
+ from typing import Optional
+ 
+ from tinydb import Storage
+@@ -102,8 +103,9 @@ class CachingMiddleware(Middleware):
+             # Empty cache: read from the storage
+             self.cache = self.storage.read()
+ 
+-        # Return the cached data
+-        return self.cache
++        # Return a deep copy of the cached data
++        # This prevents modifications to returned data from affecting the cache
++        return copy.deepcopy(self.cache)
+ 
+     def write(self, data):
+         if self._closed:

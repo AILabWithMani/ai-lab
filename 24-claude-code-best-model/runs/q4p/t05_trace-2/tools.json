@@ -1,0 +1,46 @@
+{
+ "steps": 50,
+ "calls": {
+  "Bash": 37,
+  "Read": 12,
+  "Edit": 1
+ },
+ "tool_errors": 8,
+ "errors_by_tool": {
+  "Bash": 8
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 2, in <module>\nModuleNotFoundError: No module named 'tinydb'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 2, in <module>\nModuleNotFoundError: No module named 'tinydb'"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 2, in <module>\nImportError: cannot import name 'Document' from 'tinydb' (/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/__init__.py)"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 7, in <module>\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", line 229, in insert_multiple\n    self._update_table(updater)\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", line 884, in _u"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 7, in <module>\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", line 229, in insert_multiple\n    self._update_table(updater)\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", line 884, in _u"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 4, in <module>\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/database.py\", line 255, in __getattr__\n    return getattr(self.table(self.default_table_name), name)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 12, in <module>\n  File \"<string>\", line 9, in scenario\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", line 229, in insert_multiple\n    self._update_table(updater)\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza"
+  },
+  {
+   "tool": "Bash",
+   "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 34, in <module>\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", line 260, in all\n    return list(iter(self))\n           ^^^^^^^^^^^^^^^^\n  File \"/tmp/ailab23-q4p-t05_trace-2-a0o9cza5/repo/tinydb/table.py\", li"
+  }
+ ]
+}

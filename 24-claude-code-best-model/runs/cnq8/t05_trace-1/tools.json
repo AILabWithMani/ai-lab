@@ -1,0 +1,18 @@
+{
+ "steps": 9,
+ "calls": {
+  "Read": 4,
+  "Edit": 2,
+  "Bash": 3
+ },
+ "tool_errors": 1,
+ "errors_by_tool": {
+  "Edit": 1
+ },
+ "errors": [
+  {
+   "tool": "Edit",
+   "error": "<tool_use_error>String to replace not found in file.\nString:                 if isinstance(document, self.document_class):\n                    # Check if document does not override an existing document\n                    if document.doc_id in table:\n                        raise ValueError(\n       "
+  }
+ ]
+}

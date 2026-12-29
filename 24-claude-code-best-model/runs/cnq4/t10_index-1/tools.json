@@ -1,0 +1,23 @@
+{
+ "steps": 33,
+ "calls": {
+  "Agent": 1,
+  "Bash": 9,
+  "Read": 23
+ },
+ "tool_errors": 2,
+ "errors_by_tool": {
+  "Bash": 1,
+  "Read": 1
+ },
+ "errors": [
+  {
+   "tool": "Bash",
+   "error": "Exit code 123"
+  },
+  {
+   "tool": "Read",
+   "error": "File does not exist. Note: your current working directory is /tmp/ailab23-cnq4-t10_index-1-j7txgp34/repo."
+  }
+ ]
+}

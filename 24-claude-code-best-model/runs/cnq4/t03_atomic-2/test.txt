@@ -1,0 +1,221 @@
+FFF.FFF.FFF.F                                                            [100%]
+=================================== FAILURES ===================================
+________________ test_failed_update_by_query_changes_nothing[0] ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_update_by_query_ch0')
+kind = 0
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_update_by_query_changes_nothing(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        before = snapshot(db)
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), User.active == True)
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 2)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:33: AssertionError
+________________ test_failed_update_by_query_changes_nothing[1] ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_update_by_query_ch1')
+kind = 1
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_update_by_query_changes_nothing(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        before = snapshot(db)
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), User.active == True)
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 2)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:33: AssertionError
+________________ test_failed_update_by_query_changes_nothing[2] ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_update_by_query_ch2')
+kind = 2
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_update_by_query_changes_nothing(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        before = snapshot(db)
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), User.active == True)
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 2)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:33: AssertionError
+________________ test_failed_nested_mutation_changes_nothing[0] ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_nested_mutation_ch0')
+kind = 0
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_nested_mutation_changes_nothing(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        assert len(db.search(User.tags.any(['a']))) == 1    # fill the query cache
+        before = snapshot(db)
+    
+        def bad(doc):
+            doc['tags'].append('z')        # KeyError on Max, after Tom was touched
+            doc['name'] = doc['name'].upper()
+    
+        with pytest.raises(KeyError):
+            db.update(bad)
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'TOM'), ('tags', ['a', 'z']), ('visits', 1)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:52: AssertionError
+________________ test_failed_nested_mutation_changes_nothing[1] ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_nested_mutation_ch1')
+kind = 1
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_nested_mutation_changes_nothing(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        assert len(db.search(User.tags.any(['a']))) == 1    # fill the query cache
+        before = snapshot(db)
+    
+        def bad(doc):
+            doc['tags'].append('z')        # KeyError on Max, after Tom was touched
+            doc['name'] = doc['name'].upper()
+    
+        with pytest.raises(KeyError):
+            db.update(bad)
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'TOM'), ('tags', ['a', 'z']), ('visits', 1)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:52: AssertionError
+________________ test_failed_nested_mutation_changes_nothing[2] ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_nested_mutation_ch2')
+kind = 2
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_nested_mutation_changes_nothing(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        assert len(db.search(User.tags.any(['a']))) == 1    # fill the query cache
+        before = snapshot(db)
+    
+        def bad(doc):
+            doc['tags'].append('z')        # KeyError on Max, after Tom was touched
+            doc['name'] = doc['name'].upper()
+    
+        with pytest.raises(KeyError):
+            db.update(bad)
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'TOM'), ('tags', ['a', 'z']), ('visits', 1)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:52: AssertionError
+__________________ test_failed_update_by_ids_and_multiple[0] ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_update_by_ids_and_0')
+kind = 0
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_update_by_ids_and_multiple(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        before = snapshot(db)
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), doc_ids=[1, 2, 3])
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 2)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:64: AssertionError
+__________________ test_failed_update_by_ids_and_multiple[1] ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_update_by_ids_and_1')
+kind = 1
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_update_by_ids_and_multiple(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        before = snapshot(db)
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), doc_ids=[1, 2, 3])
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 2)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:64: AssertionError
+__________________ test_failed_update_by_ids_and_multiple[2] ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_failed_update_by_ids_and_2')
+kind = 2
+
+    @pytest.mark.parametrize('kind', range(4))
+    def test_failed_update_by_ids_and_multiple(tmp_path, kind):
+        db = list(dbs(tmp_path))[kind]
+        db.insert_multiple(copy.deepcopy(ROWS))
+        before = snapshot(db)
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), doc_ids=[1, 2, 3])
+>       assert snapshot(db) == before
+E       assert [(1, "[('acti...isits', 5)]")] == [(1, "[('acti...isits', 5)]")]
+E         
+E         At index 0 diff: (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 2)]") != (1, "[('active', True), ('name', 'Tom'), ('tags', ['a']), ('visits', 1)]")
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:64: AssertionError
+_________________ test_caching_middleware_flush_after_failure __________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mani/pytest-1213/test_caching_middleware_flush_0')
+
+    def test_caching_middleware_flush_after_failure(tmp_path):
+        path = str(tmp_path / 'f.json')
+        db = TinyDB(path, storage=CachingMiddleware(JSONStorage))
+        db.insert_multiple(copy.deepcopy(ROWS))
+        with pytest.raises(KeyError):
+            db.update(increment('visits'), User.active == True)
+        db.close()
+        db = TinyDB(path)
+>       assert sorted(d.get('visits', -1) for d in db.all()) == [-1, 1, 5]
+E       assert [-1, 2, 5] == [-1, 1, 5]
+E         
+E         At index 1 diff: 2 != 1
+E         Use -v to get more diff
+
+hidden_t03_atomic.py:79: AssertionError
+=========================== short test summary info ============================
+FAILED hidden_t03_atomic.py::test_failed_update_by_query_changes_nothing[0]
+FAILED hidden_t03_atomic.py::test_failed_update_by_query_changes_nothing[1]
+FAILED hidden_t03_atomic.py::test_failed_update_by_query_changes_nothing[2]
+FAILED hidden_t03_atomic.py::test_failed_nested_mutation_changes_nothing[0]
+FAILED hidden_t03_atomic.py::test_failed_nested_mutation_changes_nothing[1]
+FAILED hidden_t03_atomic.py::test_failed_nested_mutation_changes_nothing[2]
+FAILED hidden_t03_atomic.py::test_failed_update_by_ids_and_multiple[0] - asse...
+FAILED hidden_t03_atomic.py::test_failed_update_by_ids_and_multiple[1] - asse...
+FAILED hidden_t03_atomic.py::test_failed_update_by_ids_and_multiple[2] - asse...
+FAILED hidden_t03_atomic.py::test_caching_middleware_flush_after_failure - as...
